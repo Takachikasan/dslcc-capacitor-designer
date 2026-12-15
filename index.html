@@ -1,0 +1,2072 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Double-Sided LCC 設計 &amp; キャパシタ直並列アレイ Webアプリ</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --card-muted: #f8fafc;
+      --border: #cbd5e1;
+      --border-light: #e2e8f0;
+      --text: #0f172a;
+      --text-sub: #475569;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --teal: #0f766e;
+      --teal-bg: #ccfbf1;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --excel-yellow: #fde047;
+      --excel-orange: #fbbf24;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .app-shell { max-width: 1580px; margin: 0 auto; padding: 14px 18px 44px; }
+
+    /* Header */
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .header-title h1 { margin: 0; font-size: 1.24rem; font-weight: 800; letter-spacing: -0.02em; }
+    .header-title p { margin: 2px 0 0; font-size: 0.78rem; color: var(--text-sub); }
+
+    .part-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 7px 11px; box-shadow: var(--shadow-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.73rem;
+    }
+    .part-chip {
+      font-family: var(--mono); font-weight: 700; padding: 2px 7px; border-radius: 6px; border: 1px solid; white-space: nowrap;
+    }
+    .part-chip.p100 { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+    .part-chip.p47  { color: #0f766e; background: #ccfbf1; border-color: #5eead4; }
+    .part-chip.p22  { color: #6d28d9; background: #ede9fe; border-color: #c4b5fd; }
+    .pill { background: var(--card-muted); border: 1px solid var(--border-light); color: var(--text-sub); padding: 2px 7px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
+
+    /* Layout */
+    .workspace { display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 1140px) { .workspace { grid-template-columns: 1fr; } }
+    .sidebar-sticky { position: sticky; top: 12px; }
+    @media (max-width: 1140px) { .sidebar-sticky { position: static; } }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 14px; }
+    .card-header { padding: 9px 14px; border-bottom: 1px solid var(--border-light); background: var(--card-muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .card-header h2 { margin: 0; font-size: 0.9rem; font-weight: 800; color: var(--text); }
+    .card-body { padding: 12px 14px; }
+
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+    .form-field { display: flex; flex-direction: column; gap: 3px; }
+    .form-field.full { grid-column: 1 / -1; }
+    .form-field label { font-size: 0.72rem; font-weight: 700; color: var(--text-sub); display: flex; justify-content: space-between; align-items: center; }
+
+    .input-wrap { display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: #fff; transition: border-color 0.15s, box-shadow 0.15s; }
+    .input-wrap:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.13); }
+    .input-wrap input, .input-wrap select { width: 100%; border: none; outline: none; padding: 6px 8px; font-size: 0.84rem; font-family: var(--mono); color: var(--text); background: transparent; min-width: 0; }
+    .input-unit { display: flex; align-items: center; padding: 0 7px; font-size: 0.71rem; font-weight: 600; color: var(--text-muted); background: var(--card-muted); border-left: 1px solid var(--border-light); white-space: nowrap; }
+
+    .section-tag { font-size: 0.71rem; font-weight: 800; color: var(--primary); letter-spacing: 0.04em; margin: 10px 0 6px; display: flex; align-items: center; justify-content: space-between; }
+    .section-tag:first-child { margin-top: 0; }
+
+    .seg-toggle { display: grid; grid-template-columns: 1fr 1fr; background: #e2e8f0; border-radius: 8px; padding: 2px; margin-bottom: 8px; }
+    .seg-btn { background: transparent; border: none; border-radius: 6px; padding: 5px 8px; font-size: 0.75rem; font-weight: 700; color: var(--text-sub); }
+    .seg-btn.active { background: #fff; color: var(--primary); box-shadow: var(--shadow-sm); }
+
+    details.adv { border: 1px solid var(--border-light); border-radius: 8px; background: var(--card-muted); margin-top: 10px; overflow: hidden; }
+    details.adv summary { padding: 7px 10px; font-size: 0.77rem; font-weight: 700; color: var(--text-sub); cursor: pointer; user-select: none; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details.adv summary::-webkit-details-marker { display: none; }
+    details.adv summary::after { content: '▸'; font-size: 0.8rem; color: var(--text-muted); }
+    details.adv[open] summary::after { content: '▾'; }
+    details.adv .adv-body { padding: 8px 10px 10px; border-top: 1px solid var(--border-light); background: #fff; }
+
+    .divider { height: 1px; background: var(--border-light); margin: 10px 0; }
+
+    button { font-family: inherit; cursor: pointer; border-radius: 8px; font-weight: 700; font-size: 0.78rem; padding: 7px 11px; border: 1px solid transparent; transition: background 0.15s, border-color 0.15s, transform 0.05s; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+    button:active { transform: translateY(1px); }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { background: var(--card-muted); }
+    .btn-sm { padding: 4px 8px; font-size: 0.73rem; border-radius: 6px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+
+    .check-row { display: flex; align-items: center; gap: 7px; font-size: 0.78rem; margin-top: 6px; cursor: pointer; user-select: none; }
+    .check-row input { accent-color: var(--primary); width: 15px; height: 15px; }
+
+    .badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: 700; white-space: nowrap; }
+    .badge-ok { background: var(--ok-bg); color: var(--ok); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn); }
+    .badge-danger { background: var(--danger-bg); color: var(--danger); }
+    .badge-neutral { background: var(--border-light); color: var(--text-sub); }
+    .badge-blue { background: #dbeafe; color: #1d4ed8; }
+    .badge-teal { background: var(--teal-bg); color: var(--teal); }
+
+    .ind-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 12px; }
+    @media (max-width: 900px) { .ind-strip { grid-template-columns: 1fr; } }
+    .ind-card { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 9px; padding: 8px 11px; }
+    .ind-card.zvs { background: #eff6ff; border-color: #bfdbfe; }
+    .ind-card-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem; font-weight: 800; margin-bottom: 3px; }
+    .ind-card-val { font-family: var(--mono); font-size: 1.12rem; font-weight: 800; color: var(--teal); }
+    .ind-card.zvs .ind-card-val { color: #1d4ed8; }
+    .ind-card-sub { font-family: var(--mono); font-size: 0.71rem; color: var(--text-sub); margin-top: 2px; line-height: 1.45; }
+
+    .lcc-svg-wrap { background: #fcfdff; border: 1px solid var(--border-light); border-radius: 10px; padding: 8px; overflow-x: auto; text-align: center; margin-bottom: 11px; }
+
+    .bank-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+    @media (max-width: 880px) { .bank-cards { grid-template-columns: repeat(2, 1fr); } }
+    .bank-card { background: var(--card-muted); border: 2px solid var(--border-light); border-radius: 10px; padding: 9px 11px; cursor: pointer; transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; }
+    .bank-card:hover { border-color: #93c5fd; background: #f8fbff; }
+    .bank-card.active { border-color: var(--primary); background: #eff6ff; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+    .bank-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+    .bank-name { font-weight: 800; font-size: 0.9rem; }
+    .bank-role { font-size: 0.69rem; color: var(--text-muted); }
+    .bank-stat { display: flex; justify-content: space-between; font-size: 0.75rem; margin-top: 2px; }
+    .bank-stat .k { color: var(--text-sub); }
+    .bank-stat .v { font-family: var(--mono); font-weight: 700; }
+
+    .sys-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 7px; margin-top: 10px; }
+    .sys-kpi { background: var(--card-muted); border: 1px solid var(--border-light); border-radius: 8px; padding: 6px 9px; }
+    .sys-kpi .k { font-size: 0.69rem; color: var(--text-muted); font-weight: 700; }
+    .sys-kpi .v { font-family: var(--mono); font-size: 0.88rem; font-weight: 800; margin-top: 1px; }
+
+    .wave-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    @media (max-width: 900px) { .wave-grid-2 { grid-template-columns: 1fr; } }
+    .scope-panel { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 9px 11px; color: #e2e8f0; }
+    .scope-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 5px; font-size: 0.77rem; }
+    .scope-title { font-weight: 800; color: #f8fafc; }
+    .scope-legend { display: flex; gap: 10px; font-family: var(--mono); font-size: 0.71rem; flex-wrap: wrap; }
+    .leg-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+    .scope-canvas { width: 100%; height: 205px; display: block; cursor: crosshair; border-radius: 6px; background: #020617; }
+    .scope-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 5px; font-family: var(--mono); font-size: 0.71rem; color: #94a3b8; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px; margin-bottom: 10px; }
+    .kpi { background: var(--card-muted); border: 1px solid var(--border-light); border-radius: 9px; padding: 8px 11px; }
+    .kpi-label { font-size: 0.71rem; font-weight: 700; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; }
+    .kpi-val { font-family: var(--mono); font-size: 1.12rem; font-weight: 800; margin-top: 2px; }
+    .kpi-sub { font-size: 0.71rem; color: var(--text-sub); margin-top: 1px; font-family: var(--mono); }
+
+    /* Brush Bar */
+    .brush-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 8px; padding: 7px 10px; background: var(--card-muted);
+      border: 1px solid var(--border-light); border-radius: 8px; font-size: 0.76rem;
+    }
+    .brush-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .brush-btn {
+      padding: 4px 9px; font-size: 0.74rem; border-radius: 6px; border: 1.5px solid var(--border); background: #fff; color: var(--text-sub);
+    }
+    .brush-btn.active.b100 { background: #dbeafe; border-color: #2563eb; color: #1e3a8a; }
+    .brush-btn.active.b47  { background: #ccfbf1; border-color: #0d9488; color: #115e59; }
+    .brush-btn.active.b22  { background: #ede9fe; border-color: #7c3aed; color: #4c1d95; }
+    .brush-btn.active.b0   { background: #fee2e2; border-color: #dc2626; color: #991b1b; }
+
+    /* Matrix Table */
+    .matrix-scroll { overflow-x: auto; padding-bottom: 4px; }
+    .matrix-table { border-collapse: collapse; width: 100%; min-width: 680px; font-size: 0.8rem; user-select: none; }
+    .matrix-table th, .matrix-table td { border: 1px solid #94a3b8; text-align: center; padding: 0; }
+    .th-parallel-banner { background: var(--excel-yellow); color: #1e293b; font-weight: 800; padding: 5px !important; font-size: 0.83rem; letter-spacing: 0.14em; }
+    .th-series-banner { background: var(--excel-orange); color: #1e293b; font-weight: 800; width: 30px; writing-mode: vertical-rl; letter-spacing: 0.2em; font-size: 0.83rem; }
+    .th-sub { background: #f8fafc; color: var(--text-sub); font-weight: 700; padding: 4px !important; font-size: 0.74rem; }
+    .th-metric { background: #f1f5f9; color: var(--text); font-weight: 700; padding: 4px 6px !important; font-size: 0.71rem; white-space: nowrap; }
+    .row-idx-cell { background: #f8fafc; font-weight: 700; font-family: var(--mono); width: 62px; padding: 2px 4px !important; }
+    .row-idx-inner { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
+    .row-step-btn { width: 18px; height: 18px; padding: 0; border-radius: 4px; border: 1px solid var(--border); background: #fff; color: var(--text-sub); font-size: 0.75rem; line-height: 1; }
+    .row-step-btn:hover { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+
+    .cap-cell { width: 45px; height: 29px; cursor: pointer; font-family: var(--mono); font-weight: 800; font-size: 0.78rem; background: #fff; color: transparent; }
+    .cap-cell:hover { background: #f0f9ff; }
+    .cap-cell.v100 { background: #dbeafe; color: #1e3a8a; box-shadow: inset 0 0 0 1px #3b82f6; }
+    .cap-cell.v47  { background: #ccfbf1; color: #115e59; box-shadow: inset 0 0 0 1px #14b8a6; }
+    .cap-cell.v22  { background: #ede9fe; color: #4c1d95; box-shadow: inset 0 0 0 1px #8b5cf6; }
+
+    .metric-cell { font-family: var(--mono); padding: 4px 7px !important; font-size: 0.77rem; white-space: nowrap; text-align: right !important; background: #fff; }
+    .metric-cell.muted { color: #94a3b8; text-align: center !important; }
+    .metric-cell.highlight { font-weight: 800; background: #eff6ff; color: #1e40af; }
+    .metric-cell.status-ok { color: var(--ok); }
+    .metric-cell.status-warn { background: var(--warn-bg); color: var(--warn); font-weight: 700; }
+    .metric-cell.status-danger { background: var(--danger-bg); color: var(--danger); font-weight: 700; }
+
+    .cand-table-wrap { overflow-x: auto; max-height: 260px; overflow-y: auto; }
+    .cand-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    .cand-table th { position: sticky; top: 0; background: var(--card-muted); border-bottom: 2px solid var(--border); padding: 6px 8px; text-align: left; font-size: 0.72rem; color: var(--text-sub); white-space: nowrap; }
+    .cand-table td { border-bottom: 1px solid var(--border-light); padding: 5px 8px; vertical-align: middle; }
+    .cand-table tbody tr:hover { background: #f8fafc; }
+    .cand-table tbody tr.selected-row { background: #eff6ff; }
+
+    .mono { font-family: var(--mono); }
+    .num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+    .pattern-chip { font-family: var(--mono); font-size: 0.73rem; font-weight: 700; background: #f1f5f9; border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; display: inline-block; }
+
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tab-btn { background: transparent; border: 1px solid transparent; color: var(--text-sub); padding: 4px 10px; font-size: 0.76rem; border-radius: 7px; }
+    .tab-btn.active { background: #fff; border-color: var(--border); color: var(--primary); box-shadow: var(--shadow-sm); }
+
+    .hint { font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 0; }
+
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; background: #0f172a; color: #fff;
+      padding: 9px 14px; border-radius: 9px; font-size: 0.81rem; font-weight: 600;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25); opacity: 0; transform: translateY(10px);
+      pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 999;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* History Panel */
+    .hist-save-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .hist-list { max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .hist-item {
+      border: 1px solid var(--border-light); background: var(--card-muted); border-radius: 8px;
+      padding: 7px 9px; cursor: pointer; transition: border-color 0.14s, background 0.14s;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;
+    }
+    .hist-item:hover { border-color: #93c5fd; background: #f8fbff; }
+    .hist-item.active { border-color: var(--primary); background: #eff6ff; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12); }
+    .hist-main { min-width: 0; flex: 1; }
+    .hist-title { font-size: 0.77rem; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hist-meta { font-family: var(--mono); font-size: 0.69rem; color: var(--text-sub); margin-top: 2px; line-height: 1.35; }
+    .hist-time { font-family: var(--mono); font-size: 0.66rem; color: var(--text-muted); }
+    .hist-del {
+      background: transparent; border: none; color: #94a3b8; padding: 2px 5px;
+      font-size: 0.85rem; line-height: 1; border-radius: 4px; flex-shrink: 0;
+    }
+    .hist-del:hover { background: var(--danger-bg); color: var(--danger); }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="header">
+      <div class="header-title">
+        <h1>Double-Sided LCC 設計 ＆ キャパシタ直並列アレイ Webアプリ</h1>
+        <p>TDK 630V C0G MLCC 3品種（100 nF / 47 nF / 22 nF）対応 — 単一品種・混在配置の自動最適化＆BOM集計</p>
+      </div>
+      <div class="part-card">
+        <span class="part-chip p100">100nF: CGA9Q1C0G2J104J280KC (5750)</span>
+        <span class="part-chip p47">47nF: C4532C0G2J473J320KA (4532)</span>
+        <span class="part-chip p22">22nF: C3225C0G2J223J230AA (3225)</span>
+        <span class="pill">共通: 630 VDC / C0G / ±5%</span>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Left Unified Sidebar -->
+      <aside class="sidebar-sticky">
+        <section class="card">
+          <div class="card-header">
+            <h2>回路パラメータ入力</h2>
+            <div style="display:flex; gap:5px;">
+              <button type="button" class="btn-secondary btn-sm" id="btnLoadPaper8kW" title="Li et al. (2015) Table I/II 8kW設計例">論文8kW</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnResetPreset" title="85kHz標準WPTプリセット">85kHz例</button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="section-tag"><span>基本条件・主コイル</span></div>
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="f0Khz">共振周波数 f₀</label>
+                <div class="input-wrap">
+                  <input type="number" id="f0Khz" value="85" step="0.5" min="1" />
+                  <span class="input-unit">kHz</span>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="kCoupling">結合係数 k <span class="mono" id="mInlineLabel" style="color:#64748b;font-weight:600;">M=37.5µH</span></label>
+                <div class="input-wrap">
+                  <input type="number" id="kCoupling" value="0.25" step="0.01" min="0.01" max="0.99" />
+                  <span class="input-unit">-</span>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="epDc">1次DC電圧 Ep</label>
+                <div class="input-wrap">
+                  <input type="number" id="epDc" value="400" step="5" min="1" />
+                  <span class="input-unit">Vdc</span>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="esDc">2次DC電圧 Es</label>
+                <div class="input-wrap">
+                  <input type="number" id="esDc" value="400" step="5" min="1" />
+                  <span class="input-unit">Vdc</span>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="lptUh">送電コイル Lpt</label>
+                <div class="input-wrap">
+                  <input type="number" id="lptUh" value="150" step="5" min="1" />
+                  <span class="input-unit">µH</span>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="lstUh">受電コイル Lst</label>
+                <div class="input-wrap">
+                  <input type="number" id="lstUh" value="150" step="5" min="1" />
+                  <span class="input-unit">µH</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-tag"><span>補償インダクタ Lpc, Lsc</span></div>
+            <div class="seg-toggle" id="lfModeToggle">
+              <button type="button" class="seg-btn active" data-lf-mode="auto">Pmaxから自動設計</button>
+              <button type="button" class="seg-btn" data-lf-mode="manual">Lpc, Lsc を直接入力</button>
+            </div>
+
+            <div id="lfAutoInputs" class="form-grid-2">
+              <div class="form-field">
+                <label for="pmaxKw">設計出力 Pmax</label>
+                <div class="input-wrap">
+                  <input type="number" id="pmaxKw" value="12.2" step="0.1" min="0.05" />
+                  <span class="input-unit">kW</span>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="lfRatioMode">Lsc/Lpc 比率</label>
+                <div class="input-wrap">
+                  <select id="lfRatioMode">
+                    <option value="sym" selected>対称 (Lpc=Lsc)</option>
+                    <option value="vbal">電流均等 (Ipt=Ist)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="lfManualInputs" class="form-grid-2" style="display:none;">
+              <div class="form-field">
+                <label for="lpcUh">1次補償 Lpc</label>
+                <div class="input-wrap">
+                  <input type="number" id="lpcUh" value="27.3" step="0.5" min="0.1" />
+                  <span class="input-unit">µH</span>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="lscUh">2次補償 Lsc</label>
+                <div class="input-wrap">
+                  <input type="number" id="lscUh" value="27.3" step="0.5" min="0.1" />
+                  <span class="input-unit">µH</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-tag"><span>使用キャパシタ候補（自動最適化）</span></div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <label class="check-row" style="margin-top:0;"><input type="checkbox" id="use100" checked /><span>100 nF</span></label>
+              <label class="check-row" style="margin-top:0;"><input type="checkbox" id="use47" checked /><span>47 nF</span></label>
+              <label class="check-row" style="margin-top:0;"><input type="checkbox" id="use22" checked /><span>22 nF</span></label>
+            </div>
+            <label class="check-row"><input type="checkbox" id="allowMixed" checked /><span>同一段内での異容量混在を許可</span></label>
+            <label class="check-row"><input type="checkbox" id="applyZvsCst" /><span>ZVS チューニング補正 (Cst + ΔCst)</span></label>
+            <label class="check-row"><input type="checkbox" id="useActualCaps" /><span>実設計キャパシタ容量で離調解析</span></label>
+
+            <div class="btn-row">
+              <button type="button" class="btn-primary" id="btnAutoAllBanks" style="flex:1;">全4バンクを一括自動設計</button>
+            </div>
+
+            <!-- Collapsible Advanced Settings -->
+            <details class="adv">
+              <summary>ZVS チューニング・ESR・負荷詳細</summary>
+              <div class="adv-body">
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label for="zvsIoffMin">目標最小 I_OFF</label>
+                    <div class="input-wrap"><input type="number" id="zvsIoffMin" value="3.0" step="0.2" min="0" /><span class="input-unit">A</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="esMinDc">最小2次電圧 Es_min</label>
+                    <div class="input-wrap"><input type="number" id="esMinDc" value="300" step="10" min="1" /><span class="input-unit">Vdc</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="mosCoss">MOSFET Coss</label>
+                    <div class="input-wrap"><input type="number" id="mosCoss" value="750" step="50" min="10" /><span class="input-unit">pF</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="mosTd">デッドタイム td</label>
+                    <div class="input-wrap"><input type="number" id="mosTd" value="600" step="50" min="50" /><span class="input-unit">ns</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="rcOhm">補償コイルESR</label>
+                    <div class="input-wrap"><input type="number" id="rcOhm" value="0.02" step="0.01" min="0" /><span class="input-unit">Ω</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="rtOhm">主コイルESR</label>
+                    <div class="input-wrap"><input type="number" id="rtOhm" value="0.05" step="0.01" min="0" /><span class="input-unit">Ω</span></div>
+                  </div>
+                  <div class="form-field full">
+                    <label for="loadMode">2次負荷モデル</label>
+                    <div class="input-wrap">
+                      <select id="loadMode">
+                        <option value="vout" selected>アクティブ整流 / 定電圧負荷 (Es)</option>
+                        <option value="rac">AC等価抵抗負荷 (Rac指定)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="form-field full" id="fieldRac" style="display:none;">
+                    <label for="racOhm">AC等価負荷抵抗 Rac</label>
+                    <div class="input-wrap"><input type="number" id="racOhm" value="20" step="0.5" min="0.1" /><span class="input-unit">Ω</span></div>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="adv">
+              <summary>キャパシタ直並列の探索制約</summary>
+              <div class="adv-body">
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label for="maxSC">Cpc,Csc 最大直列</label>
+                    <div class="input-wrap"><input type="number" id="maxSC" value="6" min="1" max="16" step="1" /><span class="input-unit">段</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="maxPC">Cpc,Csc 最大並列</label>
+                    <div class="input-wrap"><input type="number" id="maxPC" value="10" min="1" max="16" step="1" /><span class="input-unit">個</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="maxST">Cpt,Cst 最大直列</label>
+                    <div class="input-wrap"><input type="number" id="maxST" value="6" min="1" max="16" step="1" /><span class="input-unit">段</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="maxPT">Cpt,Cst 最大並列</label>
+                    <div class="input-wrap"><input type="number" id="maxPT" value="8" min="1" max="16" step="1" /><span class="input-unit">個</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="vPeakLimit">許容ピーク電圧/個</label>
+                    <div class="input-wrap"><input type="number" id="vPeakLimit" value="504" min="10" max="630" step="10" /><span class="input-unit">Vpk</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="iCapLimit">許容電流目安/個</label>
+                    <div class="input-wrap"><input type="number" id="iCapLimit" value="5.0" min="0.1" max="50" step="0.1" /><span class="input-unit">Arms</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="maxDiff">段間並列差上限</label>
+                    <div class="input-wrap">
+                      <select id="maxDiff">
+                        <option value="0">0 (全段均等)</option>
+                        <option value="1">1 以内</option>
+                        <option value="2" selected>2 以内</option>
+                        <option value="3">3 以内</option>
+                        <option value="99">制限なし</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label for="sortMode">候補の優先順位</label>
+                    <div class="input-wrap">
+                      <select id="sortMode">
+                        <option value="error" selected>誤差最小優先</option>
+                        <option value="count">個数最小優先</option>
+                        <option value="balanced">バランス＋誤差</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <label class="check-row"><input type="checkbox" id="enforceLimits" checked /><span>電圧・電流の上限を満たす構成のみ探索</span></label>
+              </div>
+            </details>
+
+            <div class="btn-row">
+              <button type="button" class="btn-secondary btn-sm" id="btnExportCsv">CSV/BOM出力</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnCopySummary">サマリコピー</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnExportJson">JSON保存</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnImportJson">読込</button>
+              <input type="file" id="fileImportJson" accept=".json" style="display:none;" />
+            </div>
+          </div>
+        </section>
+
+        <!-- History Card -->
+        <section class="card">
+          <div class="card-header">
+            <h2>入力履歴 (<span id="histCount">0</span>)</h2>
+            <button type="button" class="btn-secondary btn-sm" id="btnClearHistory">全削除</button>
+          </div>
+          <div class="card-body">
+            <div class="hist-save-row">
+              <div class="input-wrap" style="flex:1;">
+                <input type="text" id="histLabelInput" placeholder="メモ名 (任意・空欄で自動)" style="font-family:inherit; font-size:0.78rem;" />
+              </div>
+              <button type="button" class="btn-primary btn-sm" id="btnSaveHistory">保存</button>
+            </div>
+            <div class="hist-list" id="histList"></div>
+            <p class="hint">※ 最後の入力値は自動保持されます。履歴をクリックすると全パラメータとキャパシタ配置を復元します。</p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Main Workspace -->
+      <main>
+        <!-- 1. Circuit Overview -->
+        <section class="card">
+          <div class="card-header">
+            <h2>1. DS-LCC 回路解析結果 ＆ 補償インダクタ・4キャパシタ一覧</h2>
+            <span class="hint" style="margin:0;">図中またはカードの Cpc / Cpt / Cst / Csc をクリックして直並列設計を切替</span>
+          </div>
+          <div class="card-body">
+            <div class="ind-strip" id="indStrip"></div>
+            <div class="lcc-svg-wrap" id="dslccSvgWrap"></div>
+            <div class="bank-cards" id="bankCards"></div>
+            <div class="sys-strip" id="sysStrip"></div>
+          </div>
+        </section>
+
+        <!-- 2. Real-Time Waveforms -->
+        <section class="card">
+          <div class="card-header">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <h2>2. 電圧・電流波形（1〜15次奇数調波解析）</h2>
+              <div class="tabs" id="waveTabs">
+                <button type="button" class="tab-btn active" data-wave-tab="io">主要波形 (vp/ip, vs/is, vCpt/Ipt, vCst/Ist)</button>
+                <button type="button" class="tab-btn" data-wave-tab="caps">全4キャパシタ (Cpc, Cpt, Cst, Csc)</button>
+                <button type="button" class="tab-btn" data-wave-tab="coils">主コイル比較 (Ipt vs Ist)</button>
+              </div>
+            </div>
+            <span class="hint" style="margin:0;">カーソルを合わせると瞬時値 (t, V, I) を表示</span>
+          </div>
+          <div class="card-body">
+            <div id="waveView-io" class="wave-grid-2">
+              <div class="scope-panel">
+                <div class="scope-head">
+                  <span class="scope-title">Inverter 出力: vp(t) ＆ ip(t)</span>
+                  <span class="scope-legend">
+                    <span><i class="leg-dot" style="background:#38bdf8;"></i>vp [V]</span>
+                    <span><i class="leg-dot" style="background:#f97316;"></i>ip [A]</span>
+                  </span>
+                </div>
+                <canvas class="scope-canvas" id="cvPriIO"></canvas>
+                <div class="scope-foot" id="footPriIO">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head">
+                  <span class="scope-title">Active Rectifier 入力: vs(t) ＆ is(t)</span>
+                  <span class="scope-legend">
+                    <span><i class="leg-dot" style="background:#a78bfa;"></i>vs [V]</span>
+                    <span><i class="leg-dot" style="background:#4ade80;"></i>is [A]</span>
+                  </span>
+                </div>
+                <canvas class="scope-canvas" id="cvSecIO"></canvas>
+                <div class="scope-foot" id="footSecIO">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head">
+                  <span class="scope-title">送電側直列: vCpt(t) ＆ Ipt(t)</span>
+                  <span class="scope-legend">
+                    <span><i class="leg-dot" style="background:#38bdf8;"></i>vCpt [V]</span>
+                    <span><i class="leg-dot" style="background:#f97316;"></i>Ipt [A]</span>
+                  </span>
+                </div>
+                <canvas class="scope-canvas" id="cvMainCpt"></canvas>
+                <div class="scope-foot" id="footMainCpt">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head">
+                  <span class="scope-title">受電側直列: vCst(t) ＆ Ist(t)</span>
+                  <span class="scope-legend">
+                    <span><i class="leg-dot" style="background:#a78bfa;"></i>vCst [V]</span>
+                    <span><i class="leg-dot" style="background:#4ade80;"></i>Ist [A]</span>
+                  </span>
+                </div>
+                <canvas class="scope-canvas" id="cvMainCst"></canvas>
+                <div class="scope-foot" id="footMainCst">--</div>
+              </div>
+            </div>
+
+            <div id="waveView-caps" class="wave-grid-2" style="display:none;">
+              <div class="scope-panel">
+                <div class="scope-head"><span class="scope-title">Cpc (1次並列): vCpc(t) ＆ iCpc(t)</span><span class="scope-legend"><span><i class="leg-dot" style="background:#38bdf8;"></i>vCpc [V]</span><span><i class="leg-dot" style="background:#f97316;"></i>iCpc [A]</span></span></div>
+                <canvas class="scope-canvas" id="cvCpc"></canvas><div class="scope-foot" id="footCpc">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head"><span class="scope-title">Cpt (1次直列): vCpt(t) ＆ iCpt(t)</span><span class="scope-legend"><span><i class="leg-dot" style="background:#38bdf8;"></i>vCpt [V]</span><span><i class="leg-dot" style="background:#f97316;"></i>iCpt [A]</span></span></div>
+                <canvas class="scope-canvas" id="cvCpt"></canvas><div class="scope-foot" id="footCpt">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head"><span class="scope-title">Cst (2次直列): vCst(t) ＆ iCst(t)</span><span class="scope-legend"><span><i class="leg-dot" style="background:#a78bfa;"></i>vCst [V]</span><span><i class="leg-dot" style="background:#4ade80;"></i>iCst [A]</span></span></div>
+                <canvas class="scope-canvas" id="cvCst"></canvas><div class="scope-foot" id="footCst">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head"><span class="scope-title">Csc (2次並列): vCsc(t) ＆ iCsc(t)</span><span class="scope-legend"><span><i class="leg-dot" style="background:#a78bfa;"></i>vCsc [V]</span><span><i class="leg-dot" style="background:#4ade80;"></i>iCsc [A]</span></span></div>
+                <canvas class="scope-canvas" id="cvCsc"></canvas><div class="scope-foot" id="footCsc">--</div>
+              </div>
+            </div>
+
+            <div id="waveView-coils" style="display:none;">
+              <div class="scope-panel">
+                <div class="scope-head"><span class="scope-title">送受電主コイル電流: ipt(t) ＆ ist(t)</span><span class="scope-legend"><span><i class="leg-dot" style="background:#f97316;"></i>ipt (Lpt) [A]</span><span><i class="leg-dot" style="background:#4ade80;"></i>ist (Lst) [A]</span></span></div>
+                <canvas class="scope-canvas" id="cvCoils" style="height:235px;"></canvas><div class="scope-foot" id="footCoils">--</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Capacitor Series-Parallel Matrix Designer -->
+        <section class="card">
+          <div class="card-header">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <h2 id="designerHeading">3. キャパシタ直並列アレイ設計 — Cpc</h2>
+              <div class="tabs" id="bankTabs">
+                <button type="button" class="tab-btn active" data-bank="Cpc">Cpc (6×10)</button>
+                <button type="button" class="tab-btn" data-bank="Cpt">Cpt (6×8)</button>
+                <button type="button" class="tab-btn" data-bank="Cst">Cst (6×8)</button>
+                <button type="button" class="tab-btn" data-bank="Csc">Csc (6×10)</button>
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn-primary btn-sm" id="btnOptimizeBank">このバンクを最適化</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnSortRows">降順整列</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnClearBank">クリア</button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="kpi-grid">
+              <div class="kpi">
+                <div class="kpi-label"><span>合成静電容量</span><span class="badge badge-neutral" id="kpiErrBadge">--</span></div>
+                <div class="kpi-val" id="kpiTotalCap">-- nF</div>
+                <div class="kpi-sub" id="kpiTargetCap">目標: -- nF</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label"><span>通電電流 / 端子電圧</span><span class="badge badge-blue" id="kpiBankTag">Cpc</span></div>
+                <div class="kpi-val" id="kpiBankCurr">-- Arms</div>
+                <div class="kpi-sub" id="kpiBankVolt">-- Vrms (-- Vpk)</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label"><span>最大段電圧 (耐圧)</span><span class="badge badge-ok" id="kpiVoltBadge">OK</span></div>
+                <div class="kpi-val" id="kpiMaxStageVpeak">-- Vpk</div>
+                <div class="kpi-sub" id="kpiMaxStageVrms">RMS: -- V / 630V比 --%</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label"><span>最大電流 / 1個</span><span class="badge badge-ok" id="kpiCurrBadge">OK</span></div>
+                <div class="kpi-val" id="kpiMaxCapCurr">-- Arms</div>
+                <div class="kpi-sub" id="kpiCapCount">-- 個 (--直列)</div>
+              </div>
+            </div>
+
+            <!-- Placement Brush Bar -->
+            <div class="brush-bar">
+              <div class="brush-group" id="brushGroup">
+                <span style="font-weight:700; color:var(--text-sub);">配置ブラシ:</span>
+                <button type="button" class="brush-btn active b100" data-brush="100">100 nF (5750)</button>
+                <button type="button" class="brush-btn b47" data-brush="47">47 nF (4532)</button>
+                <button type="button" class="brush-btn b22" data-brush="22">22 nF (3225)</button>
+                <button type="button" class="brush-btn b0" data-brush="0">消去</button>
+              </div>
+              <div class="mono" style="font-size:0.74rem; color:var(--text-sub);" id="bankBomLine">--</div>
+            </div>
+
+            <div class="matrix-scroll">
+              <table class="matrix-table" id="matrixTable"></table>
+            </div>
+
+            <div class="divider"></div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:0.84rem;">最適構成の候補 (<span id="candCount">0</span>)</strong>
+              <span class="hint" style="margin:0;" id="solverStatus">--</span>
+            </div>
+            <div class="cand-table-wrap">
+              <table class="cand-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>使用部品</th>
+                    <th>構成パターン</th>
+                    <th style="text-align:right;">合成容量 (nF)</th>
+                    <th style="text-align:right;">誤差</th>
+                    <th style="text-align:right;">総個数</th>
+                    <th style="text-align:right;">最大段 Vpk</th>
+                    <th style="text-align:right;">最大 I/個</th>
+                    <th>判定</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="candTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (() => {
+      // ===== TDK 630V C0G MLCC Catalog =====
+      const PARTS = {
+        100: { cap: 100, pn: 'CGA9Q1C0G2J104J280KC', size: '5750', ratedVdc: 630, tol: 5, pitchX: 7.5, pitchY: 6.5, cls: 'v100', chipCls: 'p100' },
+        47:  { cap: 47,  pn: 'C4532C0G2J473J320KA',  size: '4532', ratedVdc: 630, tol: 5, pitchX: 6.2, pitchY: 4.8, cls: 'v47',  chipCls: 'p47' },
+        22:  { cap: 22,  pn: 'C3225C0G2J223J230AA',  size: '3225', ratedVdc: 630, tol: 5, pitchX: 4.8, pitchY: 4.0, cls: 'v22',  chipCls: 'p22' }
+      };
+      const PART_CAPS = [100, 47, 22];
+      const RATED_VDC = 630;
+
+      const BANK_META = {
+        Cpc: { id: 'Cpc', label: 'Cpc', role: '送電側並列補償', group: 'C' },
+        Cpt: { id: 'Cpt', label: 'Cpt', role: '送電側直列補償', group: 'T' },
+        Cst: { id: 'Cst', label: 'Cst', role: '受電側直列補償', group: 'T' },
+        Csc: { id: 'Csc', label: 'Csc', role: '受電側並列補償', group: 'C' }
+      };
+      const BANK_IDS = ['Cpc', 'Cpt', 'Cst', 'Csc'];
+      const STORAGE_KEY = 'dslcc_unified_webapp_v5';
+      const HISTORY_KEY = 'dslcc_unified_history_v1';
+      const MAX_HISTORY = 40;
+      const FHA = (2 * Math.SQRT2) / Math.PI;
+      let historyEntries = [];
+      let autoHistTimer = null;
+
+      // ===== Complex Arithmetic =====
+      const C = {
+        add: (a, b) => [a[0] + b[0], a[1] + b[1]],
+        sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+        mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
+        div: (a, b) => {
+          const d = b[0] * b[0] + b[1] * b[1] || 1e-30;
+          return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d];
+        },
+        neg: (a) => [-a[0], -a[1]],
+        abs: (a) => Math.hypot(a[0], a[1]),
+        argDeg: (a) => (Math.atan2(a[1], a[0]) * 180) / Math.PI
+      };
+
+      function solveComplexLinear(A, b) {
+        const n = b.length;
+        const M = A.map((row, i) => [...row.map((v) => [v[0], v[1]]), [b[i][0], b[i][1]]]);
+        for (let col = 0; col < n; col++) {
+          let pivot = col, maxAbs = C.abs(M[col][col]);
+          for (let r = col + 1; r < n; r++) { const v = C.abs(M[r][col]); if (v > maxAbs) { maxAbs = v; pivot = r; } }
+          if (maxAbs < 1e-18) return null;
+          if (pivot !== col) { const t = M[col]; M[col] = M[pivot]; M[pivot] = t; }
+          const pv = M[col][col];
+          for (let r = col + 1; r < n; r++) {
+            const f = C.div(M[r][col], pv);
+            for (let k = col; k <= n; k++) M[r][k] = C.sub(M[r][k], C.mul(f, M[col][k]));
+          }
+        }
+        const x = Array.from({ length: n }, () => [0, 0]);
+        for (let r = n - 1; r >= 0; r--) {
+          let s = M[r][n];
+          for (let k = r + 1; k < n; k++) s = C.sub(s, C.mul(M[r][k], x[k]));
+          x[r] = C.div(s, M[r][r]);
+        }
+        return x;
+      }
+
+      // Grid cells store numeric nF value: 0 | 22 | 47 | 100
+      function createEmptyGrid(rows, cols) {
+        return Array.from({ length: rows }, () => Array(cols).fill(0));
+      }
+
+      const state = {
+        f0Khz: 85, kCoupling: 0.25, epDc: 400, esDc: 400, lptUh: 150, lstUh: 150,
+        lfMode: 'auto', pmaxKw: 12.2, lfRatioMode: 'sym', lpcUh: 27.3, lscUh: 27.3,
+        use100: true, use47: true, use22: true, allowMixed: true,
+        applyZvsCst: false, useActualCaps: false,
+
+        zvsIoffMin: 3.0, esMinDc: 300, mosCoss: 750, mosTd: 600, rcOhm: 0.02, rtOhm: 0.05, loadMode: 'vout', racOhm: 20,
+
+        activeBank: 'Cpc',
+        brushVal: 100,
+        maxSC: 6, maxPC: 10, maxST: 6, maxPT: 8,
+        vPeakLimit: 504, iCapLimit: 5.0, maxDiff: 2, sortMode: 'error', enforceLimits: true,
+
+        grids: {
+          Cpc: createEmptyGrid(6, 10),
+          Cpt: createEmptyGrid(6, 8),
+          Cst: createEmptyGrid(6, 8),
+          Csc: createEmptyGrid(6, 10)
+        },
+        candidates: { Cpc: [], Cpt: [], Cst: [], Csc: [] }
+      };
+
+      let isDragging = false, dragPaintVal = 100;
+      let activeWaveTab = 'io', lastWaveData = null;
+      const scopeRegistry = {};
+      const $ = (id) => document.getElementById(id);
+
+      function bankLimit(bankId) {
+        return BANK_META[bankId].group === 'C'
+          ? { S: state.maxSC, P: state.maxPC }
+          : { S: state.maxST, P: state.maxPT };
+      }
+
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+      }
+
+      function fmt(n, digits = 2) {
+        if (n === null || n === undefined || !Number.isFinite(n)) return '—';
+        return n.toFixed(digits);
+      }
+
+      function gridTotalCapNf(grid) {
+        let invSum = 0;
+        for (let r = 0; r < grid.length; r++) {
+          let rowSum = 0;
+          for (let c = 0; c < grid[r].length; c++) rowSum += (grid[r][c] || 0);
+          if (rowSum > 0) invSum += 1 / rowSum;
+        }
+        return invSum > 0 ? 1 / invSum : 0;
+      }
+
+      function gridBom(grid) {
+        const bom = { 100: 0, 47: 0, 22: 0, total: 0 };
+        for (let r = 0; r < grid.length; r++) {
+          for (let c = 0; c < grid[r].length; c++) {
+            const v = grid[r][c] || 0;
+            if (v > 0) { bom[v] = (bom[v] || 0) + 1; bom.total++; }
+          }
+        }
+        return bom;
+      }
+
+      function resizeAllGrids() {
+        BANK_IDS.forEach((id) => {
+          const { S, P } = bankLimit(id);
+          const oldG = state.grids[id] || [];
+          const next = createEmptyGrid(S, P);
+          for (let r = 0; r < Math.min(S, oldG.length); r++) {
+            for (let c = 0; c < Math.min(P, oldG[r].length); c++) next[r][c] = Number(oldG[r][c]) || 0;
+          }
+          state.grids[id] = next;
+        });
+      }
+
+      // Apply candidate rows (array of arrays of cap values per stage)
+      function applyRowsToBank(bankId, stageRows) {
+        const { S, P } = bankLimit(bankId);
+        const g = createEmptyGrid(S, P);
+        stageRows.forEach((caps, r) => {
+          if (r >= S) return;
+          caps.slice(0, P).forEach((val, c) => { g[r][c] = val; });
+        });
+        state.grids[bankId] = g;
+      }
+
+      // ===== DS-LCC Solver =====
+      function solveSystem() {
+        const w = 2 * Math.PI * (state.f0Khz * 1e3);
+        const Lpt = state.lptUh * 1e-6, Lst = state.lstUh * 1e-6;
+        const M = state.kCoupling * Math.sqrt(Lpt * Lst);
+        const Vp1 = FHA * state.epDc, Vs1 = FHA * state.esDc, VsMin = FHA * state.esMinDc;
+
+        let Lpc, Lsc;
+        if (state.lfMode === 'auto') {
+          const Pmax = state.pmaxKw * 1e3;
+          const alpha = state.lfRatioMode === 'vbal' ? (Vs1 / Vp1) : 1.0;
+          const prodL = (M * Vp1 * Vs1) / (w * Pmax);
+          Lpc = Math.sqrt(prodL / alpha);
+          Lsc = alpha * Lpc;
+          state.lpcUh = Lpc * 1e6; state.lscUh = Lsc * 1e6;
+        } else {
+          Lpc = state.lpcUh * 1e-6; Lsc = state.lscUh * 1e-6;
+        }
+
+        const Cpc_ideal = 1 / (w * w * Lpc);
+        const Csc_ideal = 1 / (w * w * Lsc);
+        const Cpt_ideal = Lpt > Lpc ? 1 / (w * w * (Lpt - Lpc)) : NaN;
+        const Cst_nom   = Lst > Lsc ? 1 / (w * w * (Lst - Lsc)) : NaN;
+
+        const ioffMosMin = (4 * (state.mosCoss * 1e-12) * state.epDc) / (state.mosTd * 1e-9);
+        const dLe2 = 0.25 * Lsc + (state.zvsIoffMin * state.zvsIoffMin * w * w * Lpc * Lsc * Lsc) / (2 * VsMin * VsMin);
+        const denomCst = 1 - w * w * dLe2 * Cst_nom;
+        const dCst = (Number.isFinite(Cst_nom) && denomCst > 0.05) ? (w * w * dLe2 * Cst_nom * Cst_nom) / denomCst : 0;
+        const Cst_zvs = Number.isFinite(Cst_nom) ? Cst_nom + dCst : NaN;
+
+        const idealNf = { Cpc: Cpc_ideal * 1e9, Cpt: Cpt_ideal * 1e9, Cst: (state.applyZvsCst ? Cst_zvs : Cst_nom) * 1e9, Csc: Csc_ideal * 1e9 };
+
+        const idealIs = (M * Vp1) / (w * Lpc * Lsc);
+        const Rac = state.loadMode === 'vout' ? (idealIs > 1e-9 ? Vs1 / idealIs : 20) : state.racOhm;
+
+        const usedCapF = {};
+        BANK_IDS.forEach((id) => {
+          const actNf = gridTotalCapNf(state.grids[id]);
+          usedCapF[id] = (state.useActualCaps && actNf > 0) ? actNf * 1e-9 : idealNf[id] * 1e-9;
+        });
+
+        if (BANK_IDS.some((id) => !Number.isFinite(usedCapF[id]) || usedCapF[id] <= 0)) {
+          return {
+            valid: false,
+            error: `Lpc (${fmt(Lpc*1e6,1)}µH) または Lsc (${fmt(Lsc*1e6,1)}µH) が主コイル Lpt/Lst を上回っています。`,
+            Lpc, Lsc, Lpc_uH: Lpc*1e6, Lsc_uH: Lsc*1e6, idealNf, dLe2_uH: dLe2*1e6, dCst_nF: dCst*1e9, ioffMosMin
+          };
+        }
+
+        const ZLpc = [state.rcOhm, w * Lpc], ZCpc = [0, -1 / (w * usedCapF.Cpc)];
+        const Zpt  = [state.rtOhm, w * Lpt - 1 / (w * usedCapF.Cpt)], ZM = [0, w * M];
+        const Zst  = [state.rtOhm, w * Lst - 1 / (w * usedCapF.Cst)], ZCsc = [0, -1 / (w * usedCapF.Csc)];
+        const ZLsc = [state.rcOhm + Rac, w * Lsc];
+
+        const A = [
+          [C.add(ZLpc, ZCpc), C.neg(ZCpc),      [0, 0],           [0, 0]],
+          [C.neg(ZCpc),       C.add(ZCpc, Zpt), C.neg(ZM),        [0, 0]],
+          [[0, 0],            C.neg(ZM),        C.add(Zst, ZCsc), C.neg(ZCsc)],
+          [[0, 0],            [0, 0],           C.neg(ZCsc),      C.add(ZCsc, ZLsc)]
+        ];
+        const sol = solveComplexLinear(A, [[Vp1, 0], [0, 0], [0, 0], [0, 0]]);
+        if (!sol) return { valid: false, error: '回路方程式が解けませんでした。', idealNf };
+
+        const [Ip, Ipt, Ist, Is] = sol;
+        const ICpc = C.sub(Ip, Ipt), ICsc = C.sub(Ist, Is);
+        const capCurr = { Cpc: C.abs(ICpc), Cpt: C.abs(Ipt), Cst: C.abs(Ist), Csc: C.abs(ICsc) };
+        const capVoltRms = {}, capVoltPeak = {};
+        BANK_IDS.forEach((id) => {
+          capVoltRms[id] = capCurr[id] / (w * usedCapF[id]);
+          capVoltPeak[id] = capVoltRms[id] * Math.SQRT2;
+        });
+
+        const Pin = Vp1 * Ip[0], Pout = Math.pow(C.abs(Is), 2) * Rac;
+        const effPct = Pin > 1e-6 ? (Pout / Pin) * 100 : 0;
+        const inputPhaseDeg = -C.argDeg(Ip);
+        const VsOutRms = C.abs(Is) * Rac, EsEstDc = VsOutRms / FHA;
+        const Ip_dc = state.epDc > 0 ? Pin / state.epDc : 0;
+        const Is_dc = EsEstDc > 0 ? Pout / EsEstDc : 0;
+
+        const Ip_pk = Math.SQRT2 * C.abs(Ip) + (Math.SQRT2 / 4) * (Vp1 / (w * Lpc));
+        const Is_pk = Math.SQRT2 * C.abs(Is) + (Math.SQRT2 / 4) * (VsOutRms / (w * Lsc));
+
+        return {
+          valid: true, w, Lpc, Lsc, Lpt, Lst, M, usedCapF,
+          Lpc_uH: Lpc*1e6, Lsc_uH: Lsc*1e6, M_uH: M*1e6,
+          Vp1, Rac, VsOutRms, EsEstDc, Ip_dc, Is_dc,
+          idealNf, Cst_nom_nF: Cst_nom*1e9, Cst_zvs_nF: Cst_zvs*1e9,
+          dLe2_uH: dLe2*1e6, dCst_nF: dCst*1e9, ioffMosMin,
+          Ip_vec: Ip, Ipt_vec: Ipt, Ist_vec: Ist, Is_vec: Is,
+          Ip: C.abs(Ip), Ipt: C.abs(Ipt), Ist: C.abs(Ist), Is: C.abs(Is),
+          Ip_pk, Is_pk, ELpc_mJ: 0.5*Lpc*Ip_pk*Ip_pk*1e3, ELsc_mJ: 0.5*Lsc*Is_pk*Is_pk*1e3,
+          capCurr, capVoltRms, capVoltPeak, Pin, Pout, effPct, inputPhaseDeg
+        };
+      }
+
+      // ===== Multi-Harmonic Waveform Solver =====
+      function computeWaveforms(sys) {
+        if (!sys || !sys.valid) return null;
+        const { w, Lpc, Lsc, Lpt, Lst, M, usedCapF, Rac, EsEstDc } = sys;
+        const harmonics = [1, 3, 5, 7, 9, 11, 13, 15];
+        const phi2 = Math.atan2(sys.Is_vec[1], sys.Is_vec[0]);
+        const isRect = state.loadMode === 'vout';
+        const H = { Ip: [], Ipt: [], Ist: [], Is: [], ICpc: [], ICsc: [], VCpc: [], VCpt: [], VCst: [], VCsc: [] };
+
+        harmonics.forEach((m) => {
+          let sol; const wm = m * w; const Vp_m = [sys.Vp1 / m, 0];
+          if (m === 1) { sol = [sys.Ip_vec, sys.Ipt_vec, sys.Ist_vec, sys.Is_vec]; }
+          else {
+            const ZLpc = [state.rcOhm, wm * Lpc], ZCpc = [0, -1 / (wm * usedCapF.Cpc)];
+            const Zpt = [state.rtOhm, wm * Lpt - 1 / (wm * usedCapF.Cpt)], ZM = [0, wm * M];
+            const Zst = [state.rtOhm, wm * Lst - 1 / (wm * usedCapF.Cst)], ZCsc = [0, -1 / (wm * usedCapF.Csc)];
+            const ZLsc = [state.rcOhm + (isRect ? 0 : Rac), wm * Lsc];
+            const A = [
+              [C.add(ZLpc, ZCpc), C.neg(ZCpc), [0, 0], [0, 0]],
+              [C.neg(ZCpc), C.add(ZCpc, Zpt), C.neg(ZM), [0, 0]],
+              [[0, 0], C.neg(ZM), C.add(Zst, ZCsc), C.neg(ZCsc)],
+              [[0, 0], [0, 0], C.neg(ZCsc), C.add(ZCsc, ZLsc)]
+            ];
+            let b;
+            if (isRect) {
+              const VsMag = (FHA * EsEstDc) / m;
+              const Vs_m = [VsMag * Math.cos(m * phi2), VsMag * Math.sin(m * phi2)];
+              b = [Vp_m, [0, 0], [0, 0], C.neg(Vs_m)];
+            } else { b = [Vp_m, [0, 0], [0, 0], [0, 0]]; }
+            sol = solveComplexLinear(A, b) || [[0,0],[0,0],[0,0],[0,0]];
+          }
+          const [ip, ipt, ist, is_] = sol;
+          const iCpc = C.sub(ip, ipt), iCsc = C.sub(ist, is_);
+          H.Ip.push({ m, v: ip }); H.Ipt.push({ m, v: ipt }); H.Ist.push({ m, v: ist }); H.Is.push({ m, v: is_ });
+          H.ICpc.push({ m, v: iCpc }); H.ICsc.push({ m, v: iCsc });
+          H.VCpc.push({ m, v: C.div(iCpc, [0, wm * usedCapF.Cpc]) });
+          H.VCpt.push({ m, v: C.div(ipt,  [0, wm * usedCapF.Cpt]) });
+          H.VCst.push({ m, v: C.div(ist,  [0, wm * usedCapF.Cst]) });
+          H.VCsc.push({ m, v: C.div(iCsc, [0, wm * usedCapF.Csc]) });
+        });
+
+        const N = 360, cycles = 2, T_us = 1e3 / state.f0Khz;
+        const tUs = new Float64Array(N), vp = new Float64Array(N), vs = new Float64Array(N);
+        const ip = new Float64Array(N), is_ = new Float64Array(N), ipt = new Float64Array(N), ist = new Float64Array(N);
+        const iCpc = new Float64Array(N), iCsc = new Float64Array(N);
+        const vCpc = new Float64Array(N), vCpt = new Float64Array(N), vCst = new Float64Array(N), vCsc = new Float64Array(N);
+
+        function evalSeries(arr, theta) {
+          let s = 0;
+          for (let k = 0; k < arr.length; k++) { const ang = arr[k].m * theta; s += Math.SQRT2 * (arr[k].v[0] * Math.sin(ang) + arr[k].v[1] * Math.cos(ang)); }
+          return s;
+        }
+        for (let i = 0; i < N; i++) {
+          const frac = i / (N - 1), theta = frac * cycles * 2 * Math.PI;
+          tUs[i] = frac * cycles * T_us;
+          vp[i] = Math.sin(theta) >= 0 ? state.epDc : -state.epDc;
+          ip[i] = evalSeries(H.Ip, theta); is_[i] = evalSeries(H.Is, theta);
+          ipt[i] = evalSeries(H.Ipt, theta); ist[i] = evalSeries(H.Ist, theta);
+          iCpc[i] = evalSeries(H.ICpc, theta); iCsc[i] = evalSeries(H.ICsc, theta);
+          vCpc[i] = evalSeries(H.VCpc, theta); vCpt[i] = evalSeries(H.VCpt, theta);
+          vCst[i] = evalSeries(H.VCst, theta); vCsc[i] = evalSeries(H.VCsc, theta);
+          vs[i] = isRect ? (is_[i] >= 0 ? EsEstDc : -EsEstDc) : is_[i] * Rac;
+        }
+        return { tUs, vp, vs, ip, is: is_, ipt, ist, iCpc, iCsc, vCpc, vCpt, vCst, vCsc, iOffAtHalfT: evalSeries(H.Ip, Math.PI) };
+      }
+
+      function statsArr(arr) {
+        let maxAbs = 0, sq = 0;
+        for (let i = 0; i < arr.length; i++) { const a = Math.abs(arr[i]); if (a > maxAbs) maxAbs = a; sq += arr[i] * arr[i]; }
+        return { peak: maxAbs, rms: Math.sqrt(sq / arr.length) };
+      }
+
+      function drawDualScope(canvasId, footId, cfg, hoverIdx = -1) {
+        const cv = $(canvasId);
+        if (!cv || cv.offsetParent === null) return;
+        scopeRegistry[canvasId] = { footId, cfg };
+        const dpr = window.devicePixelRatio || 1, rect = cv.getBoundingClientRect();
+        const W = Math.max(260, Math.round(rect.width)), H = Math.max(160, Math.round(rect.height));
+        if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+        const ctx = cv.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const padL = 50, padR = 50, padT = 13, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB, midY = padT + plotH / 2;
+        ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+        for (let g = 0; g <= 4; g++) { const y = padT + (plotH * g) / 4; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); }
+        for (let g = 0; g <= 8; g++) { const x = padL + (plotW * g) / 8; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke(); }
+        ctx.strokeStyle = '#475569'; ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(padL + plotW, midY); ctx.stroke();
+
+        const { tUs, ch1, ch2, c1, c2, u1, u2, sameScale, markZvs } = cfg;
+        const s1 = statsArr(ch1), s2 = statsArr(ch2);
+        const max1 = sameScale ? Math.max(s1.peak, s2.peak, 1e-3) * 1.18 : Math.max(s1.peak, 1e-3) * 1.18;
+        const max2 = sameScale ? max1 : Math.max(s2.peak, 1e-3) * 1.18;
+        const N = tUs.length, toX = (i) => padL + (i / (N - 1)) * plotW, toY1 = (v) => midY - (v / max1) * (plotH / 2), toY2 = (v) => midY - (v / max2) * (plotH / 2);
+
+        ctx.strokeStyle = c1; ctx.lineWidth = 1.9; ctx.beginPath();
+        for (let i = 0; i < N; i++) { const x = toX(i), y = toY1(ch1[i]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        ctx.stroke();
+        ctx.strokeStyle = c2; ctx.lineWidth = 2.0; ctx.beginPath();
+        for (let i = 0; i < N; i++) { const x = toX(i), y = toY2(ch2[i]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        ctx.stroke();
+
+        if (markZvs !== undefined) {
+          const zx = toX(Math.round((N - 1) / 4)), zy = toY2(markZvs);
+          ctx.fillStyle = markZvs >= 0 ? '#22c55e' : '#ef4444';
+          ctx.beginPath(); ctx.arc(zx, zy, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.font = 'bold 10px ui-monospace, Consolas, monospace'; ctx.textAlign = 'left';
+          ctx.fillText(`I_OFF=${fmt(markZvs,1)}A`, zx + 6, Math.max(padT + 12, Math.min(padT + plotH - 4, zy - 6)));
+        }
+
+        ctx.font = '10px ui-monospace, Consolas, monospace';
+        ctx.fillStyle = c1; ctx.textAlign = 'right';
+        ctx.fillText(`+${fmt(max1,0)}${u1}`, padL - 4, padT + 9); ctx.fillText(`0`, padL - 4, midY + 3); ctx.fillText(`-${fmt(max1,0)}${u1}`, padL - 4, padT + plotH);
+        ctx.fillStyle = c2; ctx.textAlign = 'left';
+        ctx.fillText(`+${fmt(max2,1)}${u2}`, padL + plotW + 4, padT + 9); ctx.fillText(`0`, padL + plotW + 4, midY + 3); ctx.fillText(`-${fmt(max2,1)}${u2}`, padL + plotW + 4, padT + plotH);
+        ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+        const totalUs = tUs[N - 1];
+        for (let g = 0; g <= 4; g++) ctx.fillText(`${fmt((totalUs * g) / 4, 1)}µs`, padL + (plotW * g) / 4, H - 5);
+
+        if (hoverIdx >= 0 && hoverIdx < N) {
+          const hx = toX(hoverIdx);
+          ctx.strokeStyle = 'rgba(226,232,240,0.55)'; ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = c1; ctx.beginPath(); ctx.arc(hx, toY1(ch1[hoverIdx]), 3.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(hx, toY2(ch2[hoverIdx]), 3.5, 0, Math.PI * 2); ctx.fill();
+          $(footId).innerHTML = `<span style="color:#f8fafc;">t = ${fmt(tUs[hoverIdx],2)} µs</span><span style="color:${c1};">${cfg.n1} = ${fmt(ch1[hoverIdx],1)} ${u1}</span><span style="color:${c2};">${cfg.n2} = ${fmt(ch2[hoverIdx],2)} ${u2}</span>`;
+        } else {
+          const extra = markZvs !== undefined ? `<span style="color:${markZvs >= 0 ? '#4ade80' : '#f87171'};">I_OFF(T/2) = ${fmt(markZvs,2)} A</span>` : '';
+          $(footId).innerHTML = `<span style="color:${c1};">${cfg.n1}: ${fmt(s1.rms,1)} ${u1}rms / ${fmt(s1.peak,1)} ${u1}pk</span><span style="color:${c2};">${cfg.n2}: ${fmt(s2.rms,2)} ${u2}rms / ${fmt(s2.peak,2)} ${u2}pk</span>${extra}`;
+        }
+      }
+
+      // ===== Bank Metrics (Supports Mixed 100 / 47 / 22 nF!) =====
+      function computeBankMetrics(bankId, sys) {
+        const grid = state.grids[bankId];
+        const w = 2 * Math.PI * (state.f0Khz * 1e3);
+        const I = sys.valid ? sys.capCurr[bankId] : 0;
+        const targetNf = sys.idealNf ? sys.idealNf[bankId] : 100;
+
+        const rowStats = [];
+        let invSum = 0, activeSeriesCount = 0, totalCaps = 0;
+        let maxStageVrms = 0, maxStageVpeak = 0, maxCapI = 0;
+        const bom = gridBom(grid);
+
+        for (let r = 0; r < grid.length; r++) {
+          let stageCapNf = 0, count = 0, maxCellCap = 0;
+          for (let c = 0; c < grid[r].length; c++) {
+            const v = grid[r][c] || 0;
+            if (v > 0) { stageCapNf += v; count++; if (v > maxCellCap) maxCellCap = v; }
+          }
+          totalCaps += count;
+          if (stageCapNf > 0) {
+            activeSeriesCount++;
+            invSum += 1 / stageCapNf;
+            const cumCapNf = 1 / invSum;
+            const stageVrms = I / (w * stageCapNf * 1e-9);
+            const stageVpeak = stageVrms * Math.SQRT2;
+            // In parallel, current divides proportionally to capacitance: I_k = I * (C_k / C_stage)
+            const capImax = I * (maxCellCap / stageCapNf);
+            if (stageVrms > maxStageVrms) maxStageVrms = stageVrms;
+            if (stageVpeak > maxStageVpeak) maxStageVpeak = stageVpeak;
+            if (capImax > maxCapI) maxCapI = capImax;
+            rowStats.push({ row: r, count, stageCapNf, cumCapNf, stageVrms, stageVpeak, capImax });
+          } else {
+            rowStats.push({ row: r, count: 0, stageCapNf: 0, cumCapNf: null, stageVrms: null, stageVpeak: null, capImax: null });
+          }
+        }
+
+        const totalCapNf = invSum > 0 ? 1 / invSum : 0;
+        const totalVrms = totalCapNf > 0 ? I / (w * totalCapNf * 1e-9) : 0;
+        const totalVpeak = totalVrms * Math.SQRT2;
+        const errNf = totalCapNf - targetNf;
+        const errPct = targetNf > 0 ? (errNf / targetNf) * 100 : 0;
+        const activeCounts = rowStats.filter((x) => x.count > 0).map((x) => x.count);
+
+        return {
+          bankId, targetNf, I, rowStats, activeCounts, activeSeriesCount, totalCaps, bom,
+          totalCapNf, totalVrms, totalVpeak, maxStageVrms, maxStageVpeak, maxCapI,
+          errNf, errPct,
+          vStatus: maxStageVpeak > RATED_VDC ? 'danger' : (maxStageVpeak > state.vPeakLimit ? 'warn' : 'ok'),
+          iStatus: maxCapI > state.iCapLimit * 1.15 ? 'danger' : (maxCapI > state.iCapLimit ? 'warn' : 'ok')
+        };
+      }
+
+      // ===== Multi-Part Optimizer (100 nF / 47 nF / 22 nF + Optional Mixed Stages) =====
+      function optimizeBank(bankId, sys, applyBest = false) {
+        if (!sys.valid) { state.candidates[bankId] = []; return { ms: 0, error: sys.error }; }
+        const t0 = performance.now();
+        const { S: Smax, P: Pmax } = bankLimit(bankId);
+        const target = sys.idealNf[bankId], I = sys.capCurr[bankId];
+        const w = 2 * Math.PI * (state.f0Khz * 1e3);
+
+        const enabledCaps = [];
+        if (state.use100) enabledCaps.push(100);
+        if (state.use47) enabledCaps.push(47);
+        if (state.use22) enabledCaps.push(22);
+        if (!enabledCaps.length) {
+          state.candidates[bankId] = [];
+          return { ms: '0.0', error: '使用キャパシタを1つ以上選択してください' };
+        }
+
+        const TOP_K = 24;
+        const results = [];
+        const seenKeys = new Set();
+
+        function score(item) {
+          const absPct = Math.abs(item.errPct);
+          const mixPenalty = item.isMixed ? 0.35 : 0;
+          if (state.sortMode === 'count') return (absPct <= 1.0 ? 0 : absPct * 100) + item.totalCaps * 2 + absPct * 5 + mixPenalty;
+          if (state.sortMode === 'balanced') return absPct * 10 + item.spread * 2.5 + item.totalCaps * 0.08 + mixPenalty;
+          return absPct * 1000 + item.totalCaps * 0.12 + item.spread * 0.05 + mixPenalty * 2;
+        }
+
+        function consider(item) {
+          if (seenKeys.has(item.sig)) return;
+          if (state.enforceLimits && (!item.vOk || !item.iOk)) return;
+          seenKeys.add(item.sig);
+          item.score = score(item);
+          if (results.length < TOP_K) {
+            results.push(item);
+            results.sort((a, b) => a.score - b.score);
+          } else if (item.score < results[TOP_K - 1].score) {
+            results[TOP_K - 1] = item;
+            results.sort((a, b) => a.score - b.score);
+          }
+        }
+
+        // 1) Single-part non-uniform search for each enabled part (100, 47, 22)
+        enabledCaps.forEach((unit) => {
+          let Pmin = 1;
+          if (state.enforceLimits && I > 0) {
+            Pmin = Math.max(1, Math.ceil(I / state.iCapLimit - 1e-9), Math.ceil((Math.SQRT2 * I) / (w * unit * 1e-9 * state.vPeakLimit) - 1e-9));
+          }
+          if (Pmin > Pmax) return;
+
+          const inv = new Float64Array(Pmax + 1);
+          for (let p = 1; p <= Pmax; p++) inv[p] = 1 / p;
+          const tuple = new Int32Array(Smax);
+
+          for (let S = 1; S <= Smax; S++) {
+            function dfs(idx, maxVal, firstVal, sumR, sumCaps) {
+              if (idx === S) {
+                const capNf = unit / sumR, errNf = capNf - target, errPct = (errNf / target) * 100;
+                if (Math.abs(errPct) > 25 && results.length >= TOP_K) return;
+                const lastVal = tuple[S - 1], spread = firstVal - lastVal;
+                const maxStageVrms = I / (w * lastVal * unit * 1e-9), maxStageVpeak = maxStageVrms * Math.SQRT2, maxCapI = I / lastVal;
+                const pat = Array.from(tuple.subarray(0, S));
+                const stageRows = pat.map((cnt) => Array(cnt).fill(unit));
+                consider({
+                  sig: `S:${unit}:${pat.join('-')}`,
+                  partLabel: `${unit}nF`,
+                  partChip: PARTS[unit].chipCls,
+                  isMixed: false,
+                  patternLabel: `${pat.join('-')} (${S}直)`,
+                  stageRows,
+                  series: S, totalCaps: sumCaps, capNf, errNf, errPct, spread,
+                  maxStageVrms, maxStageVpeak, maxCapI,
+                  vOk: maxStageVpeak <= state.vPeakLimit + 1e-6,
+                  iOk: maxCapI <= state.iCapLimit + 1e-6
+                });
+                return;
+              }
+              const rem = S - idx, lowBound = idx === 0 ? Pmin : Math.max(Pmin, firstVal - state.maxDiff);
+              for (let p = maxVal; p >= lowBound; p--) {
+                tuple[idx] = p;
+                dfs(idx + 1, p, idx === 0 ? p : firstVal, sumR + inv[p], sumCaps + p);
+              }
+            }
+            dfs(0, Pmax, Pmax, 0, 0);
+          }
+        });
+
+        // 2) Uniform-stage mixed-part search (all S stages identical: a*100 + b*47 + c*22, a+b+c <= Pmax)
+        if (state.allowMixed && enabledCaps.length >= 2) {
+          const maxA = state.use100 ? Pmax : 0;
+          const maxB = state.use47 ? Pmax : 0;
+          const maxC = state.use22 ? Pmax : 0;
+
+          for (let a = 0; a <= maxA; a++) {
+            for (let b = 0; b <= Math.min(maxB, Pmax - a); b++) {
+              for (let c = 0; c <= Math.min(maxC, Pmax - a - b); c++) {
+                const cnt = a + b + c;
+                if (cnt === 0) continue;
+                const kinds = (a > 0 ? 1 : 0) + (b > 0 ? 1 : 0) + (c > 0 ? 1 : 0);
+                if (kinds < 2) continue; // single-part already covered above
+
+                const stageCapNf = a * 100 + b * 47 + c * 22;
+                const maxCellCap = a > 0 ? 100 : (b > 0 ? 47 : 22);
+                const maxStageVrms = I / (w * stageCapNf * 1e-9);
+                const maxStageVpeak = maxStageVrms * Math.SQRT2;
+                const maxCapI = I * (maxCellCap / stageCapNf);
+                const vOk = maxStageVpeak <= state.vPeakLimit + 1e-6;
+                const iOk = maxCapI <= state.iCapLimit + 1e-6;
+                if (state.enforceLimits && (!vOk || !iOk)) continue;
+
+                for (let S = 1; S <= Smax; S++) {
+                  const capNf = stageCapNf / S;
+                  const errNf = capNf - target;
+                  const errPct = (errNf / target) * 100;
+                  if (Math.abs(errPct) > 8 && results.length >= TOP_K) continue;
+
+                  const row = [...Array(a).fill(100), ...Array(b).fill(47), ...Array(c).fill(22)];
+                  const stageRows = Array.from({ length: S }, () => [...row]);
+                  const partsDesc = [a ? `100×${a}` : '', b ? `47×${b}` : '', c ? `22×${c}` : ''].filter(Boolean).join('+');
+                  consider({
+                    sig: `M:${S}:${a},${b},${c}`,
+                    partLabel: '混在',
+                    partChip: 'badge-neutral',
+                    isMixed: true,
+                    patternLabel: `${S}直 × (${partsDesc})`,
+                    stageRows,
+                    series: S, totalCaps: S * cnt, capNf, errNf, errPct, spread: 0,
+                    maxStageVrms, maxStageVpeak, maxCapI, vOk, iOk
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        state.candidates[bankId] = results;
+        if (applyBest && results.length > 0) applyRowsToBank(bankId, results[0].stageRows);
+        return { ms: (performance.now() - t0).toFixed(1), error: results.length ? null : `${bankId}: 上限 (${Smax}×${Pmax}) 内で条件を満たす候補なし` };
+      }
+
+      // ===== Rendering =====
+      function renderOverview(sys) {
+        const M_uH = state.kCoupling * Math.sqrt(state.lptUh * state.lstUh);
+        $('mInlineLabel').textContent = `M=${fmt(M_uH, 1)}µH`;
+
+        const zvsOk = state.zvsIoffMin >= sys.ioffMosMin;
+        $('indStrip').innerHTML = `
+          <div class="ind-card">
+            <div class="ind-card-head"><span>送電側補償インダクタ Lpc</span><span class="badge badge-teal">${state.lfMode === 'auto' ? '自動算出' : '手動'}</span></div>
+            <div class="ind-card-val">${fmt(sys.Lpc_uH, 2)} µH</div>
+            <div class="ind-card-sub">${sys.valid ? `Ip=${fmt(sys.Ip,1)}Arms / Ipk=${fmt(sys.Ip_pk,1)}A / ½LI²=${fmt(sys.ELpc_mJ,2)}mJ` : 'Lptより小さく設定してください'}</div>
+          </div>
+          <div class="ind-card">
+            <div class="ind-card-head"><span>受電側補償インダクタ Lsc</span><span class="badge badge-teal">${state.lfMode === 'auto' ? '自動算出' : '手動'}</span></div>
+            <div class="ind-card-val">${fmt(sys.Lsc_uH, 2)} µH</div>
+            <div class="ind-card-sub">${sys.valid ? `Is=${fmt(sys.Is,1)}Arms / Ipk=${fmt(sys.Is_pk,1)}A / ½LI²=${fmt(sys.ELsc_mJ,2)}mJ` : 'Lstより小さく設定してください'}</div>
+          </div>
+          <div class="ind-card zvs">
+            <div class="ind-card-head"><span>ZVS チューニング (ΔCst)</span><span class="badge ${zvsOk ? 'badge-ok' : 'badge-warn'}">${state.applyZvsCst ? (zvsOk ? '適用中' : 'I_OFF不足') : 'OFF'}</span></div>
+            <div class="ind-card-val">+${fmt(sys.dCst_nF, 2)} nF</div>
+            <div class="ind-card-sub">ΔLe2=${fmt(sys.dLe2_uH,1)}µH / Cst:${fmt(sys.Cst_nom_nF,1)}→${fmt(sys.Cst_zvs_nF,1)}nF (目安I_OFF≥${fmt(sys.ioffMosMin,1)}A)</div>
+          </div>
+        `;
+
+        const wrap = $('dslccSvgWrap');
+        if (!sys.valid) {
+          wrap.innerHTML = `<div style="padding:18px; color:#b91c1c; font-weight:700;">${sys.error}</div>`;
+          $('bankCards').innerHTML = ''; $('sysStrip').innerHTML = ''; return;
+        }
+
+        const hi = (id) => state.activeBank === id ? '#2563eb' : '#0f172a';
+        const bg = (id) => state.activeBank === id ? '#dbeafe' : '#ffffff';
+
+        wrap.innerHTML = `
+          <svg viewBox="0 0 880 222" width="880" height="222" xmlns="http://www.w3.org/2000/svg" style="max-width:100%; height:auto;">
+            <defs><style>
+              .wire { stroke:#334155; stroke-width:2; fill:none; }
+              .coil { stroke:#0f766e; stroke-width:2.3; fill:none; }
+              .cap { stroke:#1d4ed8; stroke-width:2.6; }
+              .lbl { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; font-weight:700; fill:#0f172a; }
+              .curr { font-family:ui-monospace,Consolas,monospace; font-size:11px; font-weight:800; fill:#b91c1c; }
+              .sub { font-family:ui-monospace,Consolas,monospace; font-size:10px; fill:#475569; }
+              .box { fill:#f8fafc; stroke:#94a3b8; stroke-width:1.5; rx:7; }
+              .capbtn { cursor:pointer; }
+            </style></defs>
+
+            <rect x="8" y="68" width="82" height="84" class="box" />
+            <text x="49" y="96" text-anchor="middle" class="lbl">Inverter</text>
+            <text x="49" y="112" text-anchor="middle" class="sub">Ep ${fmt(state.epDc,0)}V</text>
+            <text x="49" y="126" text-anchor="middle" class="sub">Ip_dc ${fmt(sys.Ip_dc,1)}A</text>
+            <text x="49" y="140" text-anchor="middle" class="sub">vp ${fmt(sys.Vp1,0)}Vrms</text>
+
+            <line x1="90" y1="86" x2="122" y2="86" class="wire" />
+            <line x1="90" y1="141" x2="386" y2="141" class="wire" />
+
+            <path d="M122,86 q8,-16 16,0 q8,-16 16,0 q8,-16 16,0 q8,-16 16,0" class="coil" />
+            <text x="154" y="60" text-anchor="middle" class="lbl">Lpc ${fmt(sys.Lpc_uH,1)}µH</text>
+            <text x="154" y="45" text-anchor="middle" class="curr">ip=${fmt(sys.Ip,1)}A</text>
+            <line x1="186" y1="86" x2="255" y2="86" class="wire" />
+
+            <g class="capbtn" data-select-bank="Cpc">
+              <rect x="193" y="92" width="54" height="44" rx="6" fill="${bg('Cpc')}" stroke="${hi('Cpc')}" stroke-width="1.4" />
+              <line x1="220" y1="86" x2="220" y2="109" class="wire" />
+              <line x1="208" y1="109" x2="232" y2="109" class="cap" />
+              <line x1="208" y1="117" x2="232" y2="117" class="cap" />
+              <line x1="220" y1="117" x2="220" y2="141" class="wire" />
+              <text x="220" y="161" text-anchor="middle" class="lbl" fill="${hi('Cpc')}">Cpc ${fmt(sys.idealNf.Cpc,1)}nF</text>
+              <text x="220" y="176" text-anchor="middle" class="curr">I=${fmt(sys.capCurr.Cpc,2)}A</text>
+              <text x="220" y="190" text-anchor="middle" class="sub">${fmt(sys.capVoltRms.Cpc,0)}Vrms</text>
+            </g>
+
+            <g class="capbtn" data-select-bank="Cpt">
+              <rect x="262" y="65" width="54" height="42" rx="6" fill="${bg('Cpt')}" stroke="${hi('Cpt')}" stroke-width="1.4" />
+              <line x1="255" y1="86" x2="285" y2="86" class="wire" />
+              <line x1="285" y1="73" x2="285" y2="99" class="cap" />
+              <line x1="293" y1="73" x2="293" y2="99" class="cap" />
+              <line x1="293" y1="86" x2="386" y2="86" class="wire" />
+              <text x="289" y="50" text-anchor="middle" class="lbl" fill="${hi('Cpt')}">Cpt ${fmt(sys.idealNf.Cpt,1)}nF</text>
+              <text x="289" y="35" text-anchor="middle" class="curr">I=${fmt(sys.capCurr.Cpt,2)}A</text>
+              <text x="289" y="21" text-anchor="middle" class="sub">${fmt(sys.capVoltRms.Cpt,0)}Vrms</text>
+            </g>
+
+            <path d="M386,86 q14,7 0,14 q14,7 0,14 q14,7 0,14 q14,6 0,13" class="coil" />
+            <text x="366" y="112" text-anchor="end" class="lbl">Lpt ${fmt(state.lptUh,0)}µH</text>
+            <text x="366" y="127" text-anchor="end" class="curr">Ipt=${fmt(sys.Ipt,1)}A</text>
+
+            <line x1="422" y1="72" x2="422" y2="156" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.6" />
+            <line x1="458" y1="72" x2="458" y2="156" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.6" />
+            <text x="440" y="110" text-anchor="middle" class="lbl">k=${fmt(state.kCoupling,2)}</text>
+            <text x="440" y="126" text-anchor="middle" class="sub">M=${fmt(sys.M_uH,1)}µH</text>
+
+            <path d="M494,86 q-14,7 0,14 q-14,7 0,14 q-14,7 0,14 q-14,6 0,13" class="coil" />
+            <text x="514" y="112" text-anchor="start" class="lbl">Lst ${fmt(state.lstUh,0)}µH</text>
+            <text x="514" y="127" text-anchor="start" class="curr">Ist=${fmt(sys.Ist,1)}A</text>
+
+            <line x1="494" y1="86" x2="564" y2="86" class="wire" />
+            <line x1="494" y1="141" x2="790" y2="141" class="wire" />
+
+            <g class="capbtn" data-select-bank="Cst">
+              <rect x="564" y="65" width="54" height="42" rx="6" fill="${bg('Cst')}" stroke="${hi('Cst')}" stroke-width="1.4" />
+              <line x1="564" y1="86" x2="587" y2="86" class="wire" />
+              <line x1="587" y1="73" x2="587" y2="99" class="cap" />
+              <line x1="595" y1="73" x2="595" y2="99" class="cap" />
+              <line x1="595" y1="86" x2="694" y2="86" class="wire" />
+              <text x="591" y="50" text-anchor="middle" class="lbl" fill="${hi('Cst')}">Cst ${fmt(sys.idealNf.Cst,1)}nF</text>
+              <text x="591" y="35" text-anchor="middle" class="curr">I=${fmt(sys.capCurr.Cst,2)}A</text>
+              <text x="591" y="21" text-anchor="middle" class="sub">${fmt(sys.capVoltRms.Cst,0)}Vrms</text>
+            </g>
+
+            <g class="capbtn" data-select-bank="Csc">
+              <rect x="633" y="92" width="54" height="44" rx="6" fill="${bg('Csc')}" stroke="${hi('Csc')}" stroke-width="1.4" />
+              <line x1="660" y1="86" x2="660" y2="109" class="wire" />
+              <line x1="648" y1="109" x2="672" y2="109" class="cap" />
+              <line x1="648" y1="117" x2="672" y2="117" class="cap" />
+              <line x1="660" y1="117" x2="660" y2="141" class="wire" />
+              <text x="660" y="161" text-anchor="middle" class="lbl" fill="${hi('Csc')}">Csc ${fmt(sys.idealNf.Csc,1)}nF</text>
+              <text x="660" y="176" text-anchor="middle" class="curr">I=${fmt(sys.capCurr.Csc,2)}A</text>
+              <text x="660" y="190" text-anchor="middle" class="sub">${fmt(sys.capVoltRms.Csc,0)}Vrms</text>
+            </g>
+
+            <path d="M694,86 q8,-16 16,0 q8,-16 16,0 q8,-16 16,0 q8,-16 16,0" class="coil" />
+            <text x="726" y="60" text-anchor="middle" class="lbl">Lsc ${fmt(sys.Lsc_uH,1)}µH</text>
+            <text x="726" y="45" text-anchor="middle" class="curr">is=${fmt(sys.Is,1)}A</text>
+            <line x1="758" y1="86" x2="790" y2="86" class="wire" />
+
+            <rect x="790" y="68" width="82" height="84" class="box" />
+            <text x="831" y="96" text-anchor="middle" class="lbl">Active Rect</text>
+            <text x="831" y="112" text-anchor="middle" class="sub">Es ${fmt(sys.EsEstDc,0)}V</text>
+            <text x="831" y="126" text-anchor="middle" class="sub">Is_dc ${fmt(sys.Is_dc,1)}A</text>
+            <text x="831" y="140" text-anchor="middle" class="sub">vs ${fmt(sys.VsOutRms,0)}Vrms</text>
+          </svg>
+        `;
+
+        const grandBom = { 100: 0, 47: 0, 22: 0, total: 0 };
+        $('bankCards').innerHTML = BANK_IDS.map((id) => {
+          const meta = BANK_META[id], lim = bankLimit(id), m = computeBankMetrics(id, sys);
+          grandBom[100] += m.bom[100]; grandBom[47] += m.bom[47]; grandBom[22] += m.bom[22]; grandBom.total += m.bom.total;
+          const isActive = state.activeBank === id;
+          const ok = m.totalCaps > 0 && m.vStatus === 'ok' && m.iStatus === 'ok';
+          const badge = m.totalCaps === 0 ? '<span class="badge badge-neutral">未設計</span>' : (ok ? '<span class="badge badge-ok">OK</span>' : '<span class="badge badge-warn">要確認</span>');
+          const bomText = [m.bom[100] ? `100×${m.bom[100]}` : '', m.bom[47] ? `47×${m.bom[47]}` : '', m.bom[22] ? `22×${m.bom[22]}` : ''].filter(Boolean).join(' / ') || '未配置';
+          return `
+            <div class="bank-card${isActive ? ' active' : ''}" data-select-bank="${id}">
+              <div class="bank-card-head">
+                <div><div class="bank-name">${meta.label} <span style="font-size:0.7rem;color:#64748b;font-weight:600;">(上限${lim.S}×${lim.P})</span></div><div class="bank-role">${meta.role}</div></div>
+                ${badge}
+              </div>
+              <div class="bank-stat"><span class="k">目標 → 実容量</span><span class="v">${fmt(m.targetNf,1)} → ${m.totalCaps ? fmt(m.totalCapNf,1) : '—'} nF</span></div>
+              <div class="bank-stat"><span class="k">通電電流</span><span class="v" style="color:#b91c1c;">${fmt(m.I,2)} Arms</span></div>
+              <div class="bank-stat"><span class="k">端子電圧</span><span class="v">${fmt(sys.capVoltRms[id],0)} Vrms</span></div>
+              <div class="bank-stat"><span class="k">内訳 (${m.totalCaps}個)</span><span class="v" style="font-size:0.71rem;">${bomText}</span></div>
+            </div>
+          `;
+        }).join('');
+
+        $('sysStrip').innerHTML = `
+          <div class="sys-kpi"><div class="k">出力電力 Pout</div><div class="v">${fmt(sys.Pout / 1000, 2)} kW</div></div>
+          <div class="sys-kpi"><div class="k">伝送効率 η</div><div class="v">${fmt(sys.effPct, 2)} %</div></div>
+          <div class="sys-kpi"><div class="k">DC電流 Ip_dc / Is_dc</div><div class="v">${fmt(sys.Ip_dc, 1)} / ${fmt(sys.Is_dc, 1)} A</div></div>
+          <div class="sys-kpi"><div class="k">コイル電流 Ipt / Ist</div><div class="v" style="color:#b91c1c;">${fmt(sys.Ipt, 2)} / ${fmt(sys.Ist, 2)} Arms</div></div>
+          <div class="sys-kpi"><div class="k">直列C電圧 vCpt / vCst</div><div class="v" style="color:#1d4ed8;">${fmt(sys.capVoltRms.Cpt, 0)} / ${fmt(sys.capVoltRms.Cst, 0)} Vrms</div></div>
+          <div class="sys-kpi"><div class="k">BOM (100 / 47 / 22nF)</div><div class="v">${grandBom[100]} / ${grandBom[47]} / ${grandBom[22]} 個</div></div>
+        `;
+      }
+
+      function renderWaveforms(sys) {
+        lastWaveData = computeWaveforms(sys);
+        if (!lastWaveData) return;
+        const w = lastWaveData;
+        if (activeWaveTab === 'io') {
+          drawDualScope('cvPriIO',   'footPriIO',   { tUs: w.tUs, ch1: w.vp,   ch2: w.ip,  c1: '#38bdf8', c2: '#f97316', u1: 'V', u2: 'A', n1: 'vp',   n2: 'ip', markZvs: w.iOffAtHalfT });
+          drawDualScope('cvSecIO',   'footSecIO',   { tUs: w.tUs, ch1: w.vs,   ch2: w.is,  c1: '#a78bfa', c2: '#4ade80', u1: 'V', u2: 'A', n1: 'vs',   n2: 'is' });
+          drawDualScope('cvMainCpt', 'footMainCpt', { tUs: w.tUs, ch1: w.vCpt, ch2: w.ipt, c1: '#38bdf8', c2: '#f97316', u1: 'V', u2: 'A', n1: 'vCpt', n2: 'Ipt' });
+          drawDualScope('cvMainCst', 'footMainCst', { tUs: w.tUs, ch1: w.vCst, ch2: w.ist, c1: '#a78bfa', c2: '#4ade80', u1: 'V', u2: 'A', n1: 'vCst', n2: 'Ist' });
+        } else if (activeWaveTab === 'caps') {
+          drawDualScope('cvCpc', 'footCpc', { tUs: w.tUs, ch1: w.vCpc, ch2: w.iCpc, c1: '#38bdf8', c2: '#f97316', u1: 'V', u2: 'A', n1: 'vCpc', n2: 'iCpc' });
+          drawDualScope('cvCpt', 'footCpt', { tUs: w.tUs, ch1: w.vCpt, ch2: w.ipt,  c1: '#38bdf8', c2: '#f97316', u1: 'V', u2: 'A', n1: 'vCpt', n2: 'iCpt' });
+          drawDualScope('cvCst', 'footCst', { tUs: w.tUs, ch1: w.vCst, ch2: w.ist,  c1: '#a78bfa', c2: '#4ade80', u1: 'V', u2: 'A', n1: 'vCst', n2: 'iCst' });
+          drawDualScope('cvCsc', 'footCsc', { tUs: w.tUs, ch1: w.vCsc, ch2: w.iCsc, c1: '#a78bfa', c2: '#4ade80', u1: 'V', u2: 'A', n1: 'vCsc', n2: 'iCsc' });
+        } else {
+          drawDualScope('cvCoils', 'footCoils', { tUs: w.tUs, ch1: w.ipt, ch2: w.ist, c1: '#f97316', c2: '#4ade80', u1: 'A', u2: 'A', n1: 'ipt', n2: 'ist', sameScale: true });
+        }
+      }
+
+      function renderDesigner(sys) {
+        const id = state.activeBank, meta = BANK_META[id];
+        const { S, P } = bankLimit(id);
+        const m = computeBankMetrics(id, sys);
+
+        $('designerHeading').textContent = `3. キャパシタ直並列アレイ設計 — ${meta.label} (${meta.role} / 上限 ${S}直×${P}並)`;
+        $('kpiBankTag').textContent = meta.label;
+        document.querySelectorAll('#bankTabs .tab-btn').forEach((b) => {
+          const bid = b.dataset.bank, lim = bankLimit(bid);
+          b.textContent = `${bid} (${lim.S}×${lim.P})`;
+          b.classList.toggle('active', bid === id);
+        });
+
+        document.querySelectorAll('#brushGroup .brush-btn').forEach((b) => {
+          b.classList.toggle('active', parseInt(b.dataset.brush, 10) === state.brushVal);
+        });
+
+        $('bankBomLine').textContent = `内訳: 100nF×${m.bom[100]} / 47nF×${m.bom[47]} / 22nF×${m.bom[22]} (計 ${m.bom.total}個)`;
+
+        $('kpiTotalCap').textContent = `${fmt(m.totalCapNf, 2)} nF`;
+        $('kpiTargetCap').textContent = `目標: ${fmt(m.targetNf, 2)} nF (差 ${m.errNf >= 0 ? '+' : ''}${fmt(m.errNf, 2)} nF)`;
+        const eb = $('kpiErrBadge');
+        if (m.totalCaps > 0) {
+          const absE = Math.abs(m.errPct);
+          eb.textContent = `${m.errPct >= 0 ? '+' : ''}${fmt(m.errPct, 2)}%`;
+          eb.className = 'badge ' + (absE <= 1 ? 'badge-ok' : absE <= 3 ? 'badge-warn' : 'badge-danger');
+        } else { eb.textContent = '未配置'; eb.className = 'badge badge-neutral'; }
+
+        $('kpiBankCurr').textContent = `${fmt(m.I, 2)} Arms`;
+        $('kpiBankVolt').textContent = `${fmt(m.totalVrms, 1)} Vrms (${fmt(m.totalVpeak, 0)} Vpk)`;
+
+        $('kpiMaxStageVpeak').textContent = `${fmt(m.maxStageVpeak, 1)} Vpk`;
+        $('kpiMaxStageVrms').textContent = `RMS: ${fmt(m.maxStageVrms, 1)} V / 630V比 ${fmt((m.maxStageVpeak / RATED_VDC) * 100, 1)}%`;
+        const vb = $('kpiVoltBadge');
+        vb.textContent = m.vStatus === 'ok' ? '安全' : m.vStatus === 'warn' ? '上限超過' : '定格超過!';
+        vb.className = 'badge ' + (m.vStatus === 'ok' ? 'badge-ok' : m.vStatus === 'warn' ? 'badge-warn' : 'badge-danger');
+
+        $('kpiMaxCapCurr').textContent = `${fmt(m.maxCapI, 2)} Arms`;
+        $('kpiCapCount').textContent = `総個数: ${m.totalCaps} 個 (${m.activeSeriesCount}直列)`;
+        const ib = $('kpiCurrBadge');
+        ib.textContent = m.iStatus === 'ok' ? 'OK' : m.iStatus === 'warn' ? '目安超過' : '高負荷';
+        ib.className = 'badge ' + (m.iStatus === 'ok' ? 'badge-ok' : m.iStatus === 'warn' ? 'badge-warn' : 'badge-danger');
+
+        const grid = state.grids[id];
+        let html = '<thead><tr>';
+        html += `<th class="th-sub" colspan="2"></th><th class="th-parallel-banner" colspan="${P}">並 列 (最大 ${P})</th>`;
+        html += `<th class="th-metric" rowspan="2">段並列<br>(nF)</th><th class="th-metric" rowspan="2">累計直列<br>(nF)</th><th class="th-metric" rowspan="2">段電圧<br>(Vrms / Vpk)</th><th class="th-metric" rowspan="2">最大I/個<br>(Arms)</th>`;
+        html += '</tr><tr><th class="th-sub"></th><th class="th-sub">段</th>';
+        for (let c = 1; c <= P; c++) html += `<th class="th-sub">${c}</th>`;
+        html += '</tr></thead><tbody>';
+
+        let lastActive = -1;
+        m.rowStats.forEach((rs, idx) => { if (rs.count > 0) lastActive = idx; });
+
+        for (let r = 0; r < S; r++) {
+          const rs = m.rowStats[r];
+          html += '<tr>';
+          if (r === 0) html += `<th class="th-series-banner" rowspan="${S}">直 列</th>`;
+          html += `<td class="row-idx-cell"><div class="row-idx-inner"><button type="button" class="row-step-btn" data-row-act="dec" data-row="${r}" title="末尾を1個削除">−</button><span>${r + 1}</span><button type="button" class="row-step-btn" data-row-act="inc" data-row="${r}" title="選択中ブラシを1個追加">+</button></div></td>`;
+          for (let c = 0; c < P; c++) {
+            const val = grid[r][c] || 0;
+            const cls = val ? ` ${PARTS[val]?.cls || 'v100'}` : '';
+            html += `<td class="cap-cell${cls}" data-r="${r}" data-c="${c}">${val || ''}</td>`;
+          }
+          if (rs.count > 0) {
+            const vc = rs.stageVpeak > RATED_VDC ? 'status-danger' : (rs.stageVpeak > state.vPeakLimit ? 'status-warn' : 'status-ok');
+            const ic = rs.capImax > state.iCapLimit * 1.15 ? 'status-danger' : (rs.capImax > state.iCapLimit ? 'status-warn' : 'status-ok');
+            html += `<td class="metric-cell">${fmt(rs.stageCapNf, 0)}</td>`;
+            html += `<td class="metric-cell${r === lastActive ? ' highlight' : ''}">${fmt(rs.cumCapNf, 3)}</td>`;
+            html += `<td class="metric-cell ${vc}">${fmt(rs.stageVrms, 1)} / ${fmt(rs.stageVpeak, 1)}</td>`;
+            html += `<td class="metric-cell ${ic}">${fmt(rs.capImax, 2)}</td>`;
+          } else {
+            html += `<td class="metric-cell muted">0</td><td class="metric-cell muted">—</td><td class="metric-cell muted">—</td><td class="metric-cell muted">—</td>`;
+          }
+          html += '</tr>';
+        }
+        html += '</tbody>';
+        $('matrixTable').innerHTML = html;
+
+        const cands = state.candidates[id] || [];
+        $('candCount').textContent = String(cands.length);
+        if (!cands.length) {
+          $('candTbody').innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#64748b;">上限 (${S}直×${P}並) 内で条件を満たす候補がありません。許容電流・電圧上限や使用部品を確認してください。</td></tr>`;
+        } else {
+          $('candTbody').innerHTML = cands.map((c, idx) => {
+            const sign = c.errPct >= 0 ? '+' : '';
+            const badge = (c.vOk && c.iOk) ? '<span class="badge badge-ok">OK</span>' : (!c.vOk ? '<span class="badge badge-danger">電圧超過</span>' : '<span class="badge badge-warn">電流超過</span>');
+            const pBadge = c.isMixed ? `<span class="badge badge-neutral">混在</span>` : `<span class="part-chip ${c.partChip}" style="font-size:0.7rem;padding:1px 5px;">${c.partLabel}</span>`;
+            return `<tr>
+              <td class="mono">${idx + 1}</td>
+              <td>${pBadge}</td>
+              <td><span class="pattern-chip">${c.patternLabel}</span></td>
+              <td class="num">${fmt(c.capNf, 2)}</td>
+              <td class="num">${sign}${fmt(c.errPct, 2)}%</td>
+              <td class="num">${c.totalCaps} 個</td>
+              <td class="num">${fmt(c.maxStageVpeak, 1)} V</td>
+              <td class="num">${fmt(c.maxCapI, 2)} A</td>
+              <td>${badge}</td>
+              <td><button type="button" class="btn-secondary btn-sm" data-apply-cand="${idx}">適用</button></td>
+            </tr>`;
+          }).join('');
+        }
+      }
+
+      function renderAll() {
+        const sys = solveSystem();
+        renderOverview(sys);
+        renderWaveforms(sys);
+        renderDesigner(sys);
+      }
+
+      // ===== Input Sync =====
+      function syncInputsFromState() {
+        $('f0Khz').value = state.f0Khz; $('kCoupling').value = state.kCoupling;
+        $('epDc').value = state.epDc; $('esDc').value = state.esDc;
+        $('lptUh').value = state.lptUh; $('lstUh').value = state.lstUh;
+
+        document.querySelectorAll('#lfModeToggle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.lfMode === state.lfMode));
+        $('lfAutoInputs').style.display = state.lfMode === 'auto' ? '' : 'none';
+        $('lfManualInputs').style.display = state.lfMode === 'manual' ? '' : 'none';
+        $('pmaxKw').value = state.pmaxKw; $('lfRatioMode').value = state.lfRatioMode;
+        $('lpcUh').value = Number(state.lpcUh.toFixed(2)); $('lscUh').value = Number(state.lscUh.toFixed(2));
+
+        $('use100').checked = state.use100; $('use47').checked = state.use47; $('use22').checked = state.use22;
+        $('allowMixed').checked = state.allowMixed;
+        $('applyZvsCst').checked = state.applyZvsCst; $('useActualCaps').checked = state.useActualCaps;
+
+        $('zvsIoffMin').value = state.zvsIoffMin; $('esMinDc').value = state.esMinDc;
+        $('mosCoss').value = state.mosCoss; $('mosTd').value = state.mosTd;
+        $('rcOhm').value = state.rcOhm; $('rtOhm').value = state.rtOhm;
+        $('loadMode').value = state.loadMode; $('racOhm').value = state.racOhm;
+        $('fieldRac').style.display = state.loadMode === 'rac' ? '' : 'none';
+
+        $('maxSC').value = state.maxSC; $('maxPC').value = state.maxPC;
+        $('maxST').value = state.maxST; $('maxPT').value = state.maxPT;
+        $('vPeakLimit').value = state.vPeakLimit; $('iCapLimit').value = state.iCapLimit;
+        $('maxDiff').value = String(state.maxDiff); $('sortMode').value = state.sortMode;
+        $('enforceLimits').checked = state.enforceLimits;
+      }
+
+      function readInputs() {
+        state.f0Khz = Math.max(0.5, parseFloat($('f0Khz').value) || 85);
+        state.kCoupling = Math.min(0.99, Math.max(0.01, parseFloat($('kCoupling').value) || 0.25));
+        state.epDc = Math.max(1, parseFloat($('epDc').value) || 400);
+        state.esDc = Math.max(1, parseFloat($('esDc').value) || 400);
+        state.lptUh = Math.max(1, parseFloat($('lptUh').value) || 150);
+        state.lstUh = Math.max(1, parseFloat($('lstUh').value) || 150);
+
+        state.pmaxKw = Math.max(0.05, parseFloat($('pmaxKw').value) || 8.0);
+        state.lfRatioMode = $('lfRatioMode').value;
+        if (state.lfMode === 'manual') {
+          state.lpcUh = Math.max(0.1, parseFloat($('lpcUh').value) || 27.3);
+          state.lscUh = Math.max(0.1, parseFloat($('lscUh').value) || 27.3);
+        }
+
+        state.use100 = $('use100').checked; state.use47 = $('use47').checked; state.use22 = $('use22').checked;
+        state.allowMixed = $('allowMixed').checked;
+        state.applyZvsCst = $('applyZvsCst').checked; state.useActualCaps = $('useActualCaps').checked;
+
+        state.zvsIoffMin = Math.max(0, parseFloat($('zvsIoffMin').value) || 0);
+        state.esMinDc = Math.max(1, parseFloat($('esMinDc').value) || 300);
+        state.mosCoss = Math.max(1, parseFloat($('mosCoss').value) || 750);
+        state.mosTd = Math.max(10, parseFloat($('mosTd').value) || 600);
+        state.rcOhm = Math.max(0, parseFloat($('rcOhm').value) || 0);
+        state.rtOhm = Math.max(0, parseFloat($('rtOhm').value) || 0);
+        state.loadMode = $('loadMode').value;
+        state.racOhm = Math.max(0.1, parseFloat($('racOhm').value) || 20);
+        $('fieldRac').style.display = state.loadMode === 'rac' ? '' : 'none';
+
+        const nSC = Math.min(16, Math.max(1, parseInt($('maxSC').value, 10) || 6));
+        const nPC = Math.min(16, Math.max(1, parseInt($('maxPC').value, 10) || 10));
+        const nST = Math.min(16, Math.max(1, parseInt($('maxST').value, 10) || 6));
+        const nPT = Math.min(16, Math.max(1, parseInt($('maxPT').value, 10) || 8));
+
+        state.vPeakLimit = Math.max(10, parseFloat($('vPeakLimit').value) || 504);
+        state.iCapLimit = Math.max(0.1, parseFloat($('iCapLimit').value) || 5.0);
+        state.maxDiff = parseInt($('maxDiff').value, 10);
+        state.sortMode = $('sortMode').value;
+        state.enforceLimits = $('enforceLimits').checked;
+
+        if (nSC !== state.maxSC || nPC !== state.maxPC || nST !== state.maxST || nPT !== state.maxPT) {
+          state.maxSC = nSC; state.maxPC = nPC; state.maxST = nST; state.maxPT = nPT;
+          resizeAllGrids();
+        }
+      }
+
+      function autoDesignAllBanks() {
+        const sys = solveSystem();
+        if (!sys.valid) { showToast(sys.error); return; }
+        BANK_IDS.forEach((id) => optimizeBank(id, sys, true));
+        const res = optimizeBank(state.activeBank, solveSystem(), false);
+        $('solverStatus').textContent = res.error || `全4バンク最適化完了 (${res.ms} ms)`;
+        renderAll();
+        saveToStorage();
+      }
+
+      function loadPaper8kWPreset() {
+        Object.assign(state, {
+          f0Khz: 79, kCoupling: 0.32, epDc: 425, esDc: 450, lptUh: 360, lstUh: 360,
+          lfMode: 'auto', pmaxKw: 8.0, lfRatioMode: 'sym',
+          use100: true, use47: true, use22: true, allowMixed: true,
+          applyZvsCst: true, useActualCaps: false,
+          zvsIoffMin: 3.0, esMinDc: 300, mosCoss: 750, mosTd: 600, rcOhm: 0.05, rtOhm: 0.50, loadMode: 'vout',
+          maxSC: 6, maxPC: 10, maxST: 6, maxPT: 8, vPeakLimit: 504, iCapLimit: 5.0, maxDiff: 2, enforceLimits: true
+        });
+        resizeAllGrids(); syncInputsFromState(); autoDesignAllBanks();
+        showToast('論文8kW設計例 (Table I/II) を読み込みました');
+      }
+
+      function load85kHzPreset() {
+        Object.assign(state, {
+          f0Khz: 85, kCoupling: 0.25, epDc: 400, esDc: 400, lptUh: 150, lstUh: 150,
+          lfMode: 'auto', pmaxKw: 12.2, lfRatioMode: 'sym',
+          use100: true, use47: true, use22: true, allowMixed: true,
+          applyZvsCst: false, useActualCaps: false,
+          zvsIoffMin: 3.0, esMinDc: 300, mosCoss: 750, mosTd: 600, rcOhm: 0.02, rtOhm: 0.05, loadMode: 'vout',
+          maxSC: 6, maxPC: 10, maxST: 6, maxPT: 8, vPeakLimit: 504, iCapLimit: 5.0, maxDiff: 2, enforceLimits: true
+        });
+        resizeAllGrids(); syncInputsFromState(); autoDesignAllBanks();
+        showToast('85kHz標準プリセットを読み込みました');
+      }
+
+      // ===== Persistence & Export =====
+      function saveToStorage() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, candidates: undefined })); } catch (_) {}
+      }
+
+      // ===== History Management =====
+      function loadHistory() {
+        try {
+          const raw = localStorage.getItem(HISTORY_KEY);
+          const arr = raw ? JSON.parse(raw) : [];
+          historyEntries = Array.isArray(arr) ? arr : [];
+        } catch (_) { historyEntries = []; }
+      }
+
+      function saveHistory() {
+        try { localStorage.setItem(HISTORY_KEY, JSON.stringify(historyEntries)); } catch (_) {}
+      }
+
+      function stateFingerprint(st) {
+        return JSON.stringify([
+          st.f0Khz, st.kCoupling, st.epDc, st.esDc, st.lptUh, st.lstUh,
+          st.lfMode, st.pmaxKw, st.lfRatioMode, Number((st.lpcUh || 0).toFixed(2)), Number((st.lscUh || 0).toFixed(2)),
+          st.applyZvsCst, st.useActualCaps, st.zvsIoffMin, st.esMinDc, st.rcOhm, st.rtOhm, st.loadMode, st.racOhm,
+          st.use100, st.use47, st.use22, st.allowMixed, st.grids
+        ]);
+      }
+
+      function buildAutoTitle() {
+        const pInfo = state.lfMode === 'auto'
+          ? `P=${fmt(state.pmaxKw,1)}kW`
+          : `Lpc=${fmt(state.lpcUh,1)}µH`;
+        return `${fmt(state.f0Khz,1)}kHz / ${fmt(state.epDc,0)}→${fmt(state.esDc,0)}V / k=${fmt(state.kCoupling,2)} / ${pInfo}`;
+      }
+
+      function formatTimeStamp(ts) {
+        const d = new Date(ts);
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        const ss = String(d.getSeconds()).padStart(2, '0');
+        return `${mm}/${dd} ${hh}:${mi}:${ss}`;
+      }
+
+      function pushHistory(customLabel = '', force = false) {
+        const fp = stateFingerprint(state);
+        if (!force && historyEntries.length > 0 && historyEntries[0].fp === fp) {
+          renderHistory();
+          return;
+        }
+        const snap = JSON.parse(JSON.stringify({ ...state, candidates: undefined }));
+        const sys = solveSystem();
+        const entry = {
+          id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          ts: Date.now(),
+          label: customLabel.trim() || buildAutoTitle(),
+          custom: Boolean(customLabel.trim()),
+          meta: `Lpt=${fmt(state.lptUh,0)} Lst=${fmt(state.lstUh,0)} Lpc=${fmt(sys.Lpc_uH,1)} Lsc=${fmt(sys.Lsc_uH,1)} µH`,
+          fp,
+          snapshot: snap
+        };
+        historyEntries.unshift(entry);
+        if (historyEntries.length > MAX_HISTORY) historyEntries.length = MAX_HISTORY;
+        saveHistory();
+        renderHistory();
+      }
+
+      function scheduleAutoHistory() {
+        clearTimeout(autoHistTimer);
+        autoHistTimer = setTimeout(() => { pushHistory('', false); }, 1500);
+      }
+
+      function restoreHistoryEntry(id) {
+        const entry = historyEntries.find((e) => e.id === id);
+        if (!entry || !entry.snapshot) return;
+        clearTimeout(autoHistTimer);
+        Object.assign(state, JSON.parse(JSON.stringify(entry.snapshot)));
+        resizeAllGrids();
+        syncInputsFromState();
+        const res = optimizeBank(state.activeBank, solveSystem(), false);
+        $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+        renderAll();
+        saveToStorage();
+        renderHistory();
+        showToast(`履歴「${entry.label}」を復元しました`);
+      }
+
+      function renderHistory() {
+        const listEl = $('histList');
+        if (!listEl) return;
+        $('histCount').textContent = String(historyEntries.length);
+        if (!historyEntries.length) {
+          listEl.innerHTML = `<div style="text-align:center; padding:14px; font-size:0.75rem; color:#64748b;">まだ履歴がありません。パラメータを変更すると自動で記録されます。</div>`;
+          return;
+        }
+        const curFp = stateFingerprint(state);
+        listEl.innerHTML = historyEntries.map((e) => {
+          const isCur = e.fp === curFp;
+          const safeTitle = e.label.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return `
+            <div class="hist-item${isCur ? ' active' : ''}" data-hist-id="${e.id}">
+              <div class="hist-main">
+                <div class="hist-title">${e.custom ? '★ ' : ''}${safeTitle}</div>
+                <div class="hist-meta">${e.meta}</div>
+                <div class="hist-time">${formatTimeStamp(e.ts)}${isCur ? ' ・ 現在の設定' : ''}</div>
+              </div>
+              <button type="button" class="hist-del" data-hist-del="${e.id}" title="この履歴を削除">×</button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function loadFromStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return false;
+          const d = JSON.parse(raw);
+          if (!d || !d.grids || !d.grids.Cpc) return false;
+          Object.assign(state, d); resizeAllGrids(); syncInputsFromState(); return true;
+        } catch (_) { return false; }
+      }
+
+      function exportCsv() {
+        const sys = solveSystem();
+        const lines = [
+          `Double-Sided LCC 総合設計＆BOMレポート,f0=${state.f0Khz}kHz,Ep=${state.epDc}V,Es=${state.esDc}V`,
+          `Lpc=${fmt(sys.Lpc_uH,2)}uH,Lsc=${fmt(sys.Lsc_uH,2)}uH,Lpt=${state.lptUh}uH,Lst=${state.lstUh}uH,k=${state.kCoupling},dCst=${fmt(sys.dCst_nF,2)}nF`,
+          '',
+          'バンク,上限,目標容量(nF),実設計容量(nF),誤差(%),通電電流(Arms),端子電圧(Vrms),最大段電圧(Vpk),最大I/個(Arms),100nF個数,47nF個数,22nF個数,合計個数'
+        ];
+        const tot = { 100: 0, 47: 0, 22: 0, all: 0 };
+        BANK_IDS.forEach((id) => {
+          const m = computeBankMetrics(id, sys), lim = bankLimit(id);
+          tot[100] += m.bom[100]; tot[47] += m.bom[47]; tot[22] += m.bom[22]; tot.all += m.bom.total;
+          lines.push([id, `${lim.S}x${lim.P}`, fmt(m.targetNf,2), fmt(m.totalCapNf,2), fmt(m.errPct,2), fmt(m.I,2), fmt(m.totalVrms,2), fmt(m.maxStageVpeak,1), fmt(m.maxCapI,2), m.bom[100], m.bom[47], m.bom[22], m.bom.total].join(','));
+        });
+        lines.push(`全バンク合計,,,,,,,,,${tot[100]},${tot[47]},${tot[22]},${tot.all}`);
+        lines.push('');
+        lines.push('BOM型番一覧,容量(nF),サイズ,定格,必要個数');
+        PART_CAPS.forEach((cap) => lines.push(`${PARTS[cap].pn},${cap},${PARTS[cap].size},630VDC C0G ±5%,${tot[cap]}`));
+
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `dslcc_bom_${state.f0Khz}kHz.csv`; a.click();
+        URL.revokeObjectURL(url); showToast('CSV / BOM を書き出しました');
+      }
+
+      function copySummary() {
+        const sys = solveSystem();
+        const tot = { 100: 0, 47: 0, 22: 0 };
+        const rows = BANK_IDS.map((id) => {
+          const m = computeBankMetrics(id, sys), lim = bankLimit(id);
+          tot[100] += m.bom[100]; tot[47] += m.bom[47]; tot[22] += m.bom[22];
+          return `- ${id} (${lim.S}×${lim.P}): 目標 ${fmt(m.targetNf,2)}nF → 実 ${fmt(m.totalCapNf,2)}nF (${m.errPct>=0?'+':''}${fmt(m.errPct,2)}%), I=${fmt(m.I,2)}A, Vmax=${fmt(m.maxStageVpeak,1)}Vpk [100nF×${m.bom[100]}, 47nF×${m.bom[47]}, 22nF×${m.bom[22]}]`;
+        });
+        const txt = [
+          `【Double-Sided LCC 設計】f0=${state.f0Khz}kHz, Ep=${state.epDc}V, Es=${state.esDc}V, Lpt=${state.lptUh}µH, Lst=${state.lstUh}µH, k=${state.kCoupling}`,
+          `Lpc=${fmt(sys.Lpc_uH,2)}µH, Lsc=${fmt(sys.Lsc_uH,2)}µH, Pout=${fmt(sys.Pout/1000,2)}kW, η=${fmt(sys.effPct,2)}%`,
+          ...rows,
+          `BOM合計: ${PARTS[100].pn}×${tot[100]} / ${PARTS[47].pn}×${tot[47]} / ${PARTS[22].pn}×${tot[22]}`
+        ].join('\n');
+        navigator.clipboard.writeText(txt).then(() => showToast('サマリをコピーしました'), () => showToast('コピー失敗'));
+      }
+
+      // ===== Event Bindings =====
+      function bindEvents() {
+        const ids = [
+          'f0Khz', 'kCoupling', 'epDc', 'esDc', 'lptUh', 'lstUh', 'pmaxKw', 'lfRatioMode', 'lpcUh', 'lscUh',
+          'use100', 'use47', 'use22', 'allowMixed', 'applyZvsCst', 'useActualCaps',
+          'zvsIoffMin', 'esMinDc', 'mosCoss', 'mosTd', 'rcOhm', 'rtOhm', 'loadMode', 'racOhm',
+          'maxSC', 'maxPC', 'maxST', 'maxPT', 'vPeakLimit', 'iCapLimit', 'maxDiff', 'sortMode', 'enforceLimits'
+        ];
+        ids.forEach((id) => {
+          $(id).addEventListener('input', () => { readInputs(); renderAll(); saveToStorage(); scheduleAutoHistory(); });
+          $(id).addEventListener('change', () => {
+            readInputs();
+            const res = optimizeBank(state.activeBank, solveSystem(), false);
+            $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+            renderAll(); saveToStorage(); scheduleAutoHistory();
+          });
+        });
+
+        $('btnSaveHistory').addEventListener('click', () => {
+          const lbl = $('histLabelInput').value;
+          pushHistory(lbl, true);
+          $('histLabelInput').value = '';
+          showToast('現在の設計条件を履歴に保存しました');
+        });
+
+        $('btnClearHistory').addEventListener('click', () => {
+          historyEntries = [];
+          saveHistory();
+          renderHistory();
+          showToast('履歴をすべて削除しました');
+        });
+
+        $('histList').addEventListener('click', (e) => {
+          const delBtn = e.target.closest('[data-hist-del]');
+          if (delBtn) {
+            e.stopPropagation();
+            const id = delBtn.dataset.histDel;
+            historyEntries = historyEntries.filter((x) => x.id !== id);
+            saveHistory();
+            renderHistory();
+            return;
+          }
+          const item = e.target.closest('[data-hist-id]');
+          if (item) restoreHistoryEntry(item.dataset.histId);
+        });
+
+        $('lfModeToggle').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-lf-mode]');
+          if (!btn) return;
+          state.lfMode = btn.dataset.lfMode; syncInputsFromState();
+          const res = optimizeBank(state.activeBank, solveSystem(), false);
+          $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+          renderAll(); saveToStorage();
+        });
+
+        $('brushGroup').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-brush]');
+          if (!btn) return;
+          state.brushVal = parseInt(btn.dataset.brush, 10);
+          renderAll();
+        });
+
+        document.body.addEventListener('click', (e) => {
+          const sel = e.target.closest('[data-select-bank]');
+          if (sel) {
+            state.activeBank = sel.dataset.selectBank;
+            const res = optimizeBank(state.activeBank, solveSystem(), false);
+            $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+            renderAll(); saveToStorage();
+          }
+          const tab = e.target.closest('#bankTabs [data-bank]');
+          if (tab) {
+            state.activeBank = tab.dataset.bank;
+            const res = optimizeBank(state.activeBank, solveSystem(), false);
+            $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+            renderAll(); saveToStorage();
+          }
+          const wtab = e.target.closest('#waveTabs [data-wave-tab]');
+          if (wtab) {
+            activeWaveTab = wtab.dataset.waveTab;
+            document.querySelectorAll('#waveTabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.waveTab === activeWaveTab));
+            ['io', 'caps', 'coils'].forEach((k) => { $(`waveView-${k}`).style.display = k === activeWaveTab ? '' : 'none'; });
+            renderWaveforms(solveSystem());
+          }
+        });
+
+        ['cvPriIO', 'cvSecIO', 'cvMainCpt', 'cvMainCst', 'cvCpc', 'cvCpt', 'cvCst', 'cvCsc', 'cvCoils'].forEach((cid) => {
+          const cv = $(cid);
+          cv.addEventListener('mousemove', (e) => {
+            const reg = scopeRegistry[cid]; if (!reg) return;
+            const rect = cv.getBoundingClientRect();
+            const frac = (e.clientX - rect.left - 50) / Math.max(1, rect.width - 100);
+            const idx = Math.max(0, Math.min(reg.cfg.tUs.length - 1, Math.round(frac * (reg.cfg.tUs.length - 1))));
+            drawDualScope(cid, reg.footId, reg.cfg, idx);
+          });
+          cv.addEventListener('mouseleave', () => { const reg = scopeRegistry[cid]; if (reg) drawDualScope(cid, reg.footId, reg.cfg, -1); });
+        });
+
+        window.addEventListener('resize', () => { if (lastWaveData) renderWaveforms(solveSystem()); });
+
+        $('btnLoadPaper8kW').addEventListener('click', loadPaper8kWPreset);
+        $('btnResetPreset').addEventListener('click', load85kHzPreset);
+        $('btnAutoAllBanks').addEventListener('click', () => { autoDesignAllBanks(); pushHistory('', false); showToast('全4バンクを自動設計しました'); });
+
+        $('btnOptimizeBank').addEventListener('click', () => {
+          const res = optimizeBank(state.activeBank, solveSystem(), true);
+          $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+          renderAll(); saveToStorage();
+          if (state.candidates[state.activeBank].length) showToast(`${state.activeBank} に最適構成を適用しました`);
+        });
+
+        $('btnClearBank').addEventListener('click', () => {
+          const { S, P } = bankLimit(state.activeBank);
+          state.grids[state.activeBank] = createEmptyGrid(S, P);
+          renderAll(); saveToStorage();
+        });
+
+        $('btnSortRows').addEventListener('click', () => {
+          const { S, P } = bankLimit(state.activeBank);
+          const rows = state.grids[state.activeBank]
+            .map((r) => r.filter((v) => v > 0).sort((a, b) => b - a))
+            .filter((r) => r.length > 0)
+            .sort((a, b) => b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0));
+          applyRowsToBank(state.activeBank, rows);
+          renderAll(); saveToStorage();
+        });
+
+        const table = $('matrixTable');
+        table.addEventListener('mousedown', (e) => {
+          const { P } = bankLimit(state.activeBank);
+          const grid = state.grids[state.activeBank];
+          const btn = e.target.closest('[data-row-act]');
+          if (btn) {
+            const r = parseInt(btn.dataset.row, 10);
+            if (btn.dataset.rowAct === 'inc') {
+              const addVal = state.brushVal || 100;
+              const emptyIdx = grid[r].findIndex((v) => !v);
+              if (emptyIdx >= 0) grid[r][emptyIdx] = addVal;
+            } else {
+              for (let c = P - 1; c >= 0; c--) { if (grid[r][c] > 0) { grid[r][c] = 0; break; } }
+            }
+            renderAll(); saveToStorage(); return;
+          }
+          const cell = e.target.closest('.cap-cell');
+          if (!cell) return;
+          e.preventDefault();
+          const r = parseInt(cell.dataset.r, 10), c = parseInt(cell.dataset.c, 10);
+          isDragging = true;
+          dragPaintVal = (grid[r][c] === state.brushVal) ? 0 : state.brushVal;
+          grid[r][c] = dragPaintVal;
+          renderAll(); saveToStorage();
+        });
+
+        table.addEventListener('mouseover', (e) => {
+          if (!isDragging) return;
+          const cell = e.target.closest('.cap-cell');
+          if (!cell) return;
+          const grid = state.grids[state.activeBank], r = parseInt(cell.dataset.r, 10), c = parseInt(cell.dataset.c, 10);
+          if (grid[r][c] !== dragPaintVal) { grid[r][c] = dragPaintVal; renderAll(); }
+        });
+        window.addEventListener('mouseup', () => { if (isDragging) { isDragging = false; saveToStorage(); } });
+
+        $('candTbody').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-apply-cand]');
+          if (!btn) return;
+          const cand = state.candidates[state.activeBank][parseInt(btn.dataset.applyCand, 10)];
+          if (!cand) return;
+          applyRowsToBank(state.activeBank, cand.stageRows);
+          renderAll(); saveToStorage();
+          showToast(`${state.activeBank} に [${cand.patternLabel}] を適用しました`);
+        });
+
+        $('btnExportCsv').addEventListener('click', exportCsv);
+        $('btnCopySummary').addEventListener('click', copySummary);
+        $('btnExportJson').addEventListener('click', () => {
+          const blob = new Blob([JSON.stringify({ ...state, candidates: undefined }, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = 'dslcc_design.json'; a.click();
+          URL.revokeObjectURL(url); showToast('JSON を保存しました');
+        });
+        $('btnImportJson').addEventListener('click', () => $('fileImportJson').click());
+        $('fileImportJson').addEventListener('change', (e) => {
+          const file = e.target.files[0]; if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const d = JSON.parse(reader.result);
+              if (!d.grids || !d.grids.Cpc) throw new Error();
+              Object.assign(state, d); resizeAllGrids(); syncInputsFromState();
+              optimizeBank(state.activeBank, solveSystem(), false);
+              renderAll(); saveToStorage(); showToast('JSON を読み込みました');
+            } catch (_) { showToast('JSON 読込エラー'); }
+          };
+          reader.readAsText(file); e.target.value = '';
+        });
+      }
+
+      // ===== Boot =====
+      loadHistory();
+      bindEvents();
+      if (!loadFromStorage()) {
+        load85kHzPreset();
+        pushHistory('初期プリセット (85kHz)', false);
+      } else {
+        const res = optimizeBank(state.activeBank, solveSystem(), false);
+        $('solverStatus').textContent = res.error || `探索完了 (${res.ms} ms)`;
+        renderAll();
+        if (!historyEntries.length) pushHistory('', false);
+        else renderHistory();
+      }
+    })();
+  </script>
+</body>
+</html>
