@@ -258,9 +258,9 @@
         <p>TDK 630V C0G MLCC 3品種（100 nF / 47 nF / 22 nF）対応 — 単一品種・混在配置の自動最適化＆BOM集計</p>
       </div>
       <div class="part-card">
-        <span class="part-chip p100">100nF: CGA9Q1C0G2J104J280KC (5750)</span>
-        <span class="part-chip p47">47nF: C4532C0G2J473J320KA (4532)</span>
-        <span class="part-chip p22">22nF: C3225C0G2J223J230AA (3225)</span>
+        <a class="part-chip p100" href="https://product.tdk.com/ja/search/capacitor/ceramic/mlcc/info?part_no=CGA9Q1C0G2J104J280KC" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="TDK公式特性ページを開く">100nF: CGA9Q1C0G2J104J280KC (5750) ↗</a>
+        <a class="part-chip p47" href="https://product.tdk.com/ja/search/capacitor/ceramic/mlcc/info?part_no=C4532C0G2J473J320KA" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="TDK公式特性ページを開く">47nF: C4532C0G2J473J320KA (4532) ↗</a>
+        <a class="part-chip p22" href="https://product.tdk.com/ja/search/capacitor/ceramic/mlcc/info?part_no=C3225C0G2J223J230AA" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="TDK公式特性ページを開く">22nF: C3225C0G2J223J230AA (3225) ↗</a>
         <span class="pill">共通: 630 VDC / C0G / ±5%</span>
       </div>
     </header>
@@ -721,6 +721,47 @@
                 <tbody id="candTbody"></tbody>
               </table>
             </div>
+          </div>
+        </section>
+
+        <!-- 4. Capacitor Thermal & ESR Characteristic Charts + TDK Official Links -->
+        <section class="card">
+          <div class="card-header">
+            <h2>4. キャパシタ温度上昇・ESR特性グラフ ＆ TDK公式特性ページ</h2>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="part-chip p100" href="https://product.tdk.com/ja/search/capacitor/ceramic/mlcc/info?part_no=CGA9Q1C0G2J104J280KC" target="_blank" rel="noopener noreferrer" style="text-decoration:none; font-size:0.72rem;">TDK 100nF (5750) ↗</a>
+              <a class="part-chip p47" href="https://product.tdk.com/ja/search/capacitor/ceramic/mlcc/info?part_no=C4532C0G2J473J320KA" target="_blank" rel="noopener noreferrer" style="text-decoration:none; font-size:0.72rem;">TDK 47nF (4532) ↗</a>
+              <a class="part-chip p22" href="https://product.tdk.com/ja/search/capacitor/ceramic/mlcc/info?part_no=C3225C0G2J223J230AA" target="_blank" rel="noopener noreferrer" style="text-decoration:none; font-size:0.72rem;">TDK 22nF (3225) ↗</a>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="wave-grid-2">
+              <div class="scope-panel">
+                <div class="scope-head">
+                  <span class="scope-title">リプル電流 vs 自己発熱 ΔT (@ <span id="thermFreqLbl">85</span> kHz)</span>
+                  <span class="scope-legend">
+                    <span><i class="leg-dot" style="background:#38bdf8;"></i>100nF (5750)</span>
+                    <span><i class="leg-dot" style="background:#2dd4bf;"></i>47nF (4532)</span>
+                    <span><i class="leg-dot" style="background:#c084fc;"></i>22nF (3225)</span>
+                  </span>
+                </div>
+                <canvas class="scope-canvas" id="cvThermDt"></canvas>
+                <div class="scope-foot" id="footThermDt">--</div>
+              </div>
+              <div class="scope-panel">
+                <div class="scope-head">
+                  <span class="scope-title">周波数 vs 等価直列抵抗 ESR [mΩ]</span>
+                  <span class="scope-legend">
+                    <span><i class="leg-dot" style="background:#38bdf8;"></i>100nF</span>
+                    <span><i class="leg-dot" style="background:#2dd4bf;"></i>47nF</span>
+                    <span><i class="leg-dot" style="background:#c084fc;"></i>22nF</span>
+                  </span>
+                </div>
+                <canvas class="scope-canvas" id="cvThermEsr"></canvas>
+                <div class="scope-foot" id="footThermEsr">--</div>
+              </div>
+            </div>
+            <p class="hint">※ 上記グラフは現在の設定（Ta・許容ΔT・tanδ・Rth）に基づくモデル特性です。実測の Sパラメータ / リプル発熱曲線は右上の TDK Product Center 公式ページから確認できます。</p>
           </div>
         </section>
       </main>
@@ -1651,11 +1692,183 @@
         }
       }
 
+      // ===== Section 4: Thermal & ESR Characteristic Charts =====
+      function renderThermalCharts(sys) {
+        $('thermFreqLbl').textContent = fmt(state.f0Khz, 1);
+        const fHz = state.f0Khz * 1e3;
+        const specs = {
+          100: partThermalSpec(100, fHz),
+          47:  partThermalSpec(47, fHz),
+          22:  partThermalSpec(22, fHz)
+        };
+        const colors = { 100: '#38bdf8', 47: '#2dd4bf', 22: '#c084fc' };
+        const activeM = computeBankMetrics(state.activeBank, sys);
+
+        // Collect active bank operating points (worst-case I & ΔT per part type present)
+        const opPoints = {};
+        const grid = state.grids[state.activeBank];
+        if (sys.valid && grid) {
+          const I = sys.capCurr[state.activeBank];
+          for (let r = 0; r < grid.length; r++) {
+            let stageC = 0;
+            for (let c = 0; c < grid[r].length; c++) stageC += (grid[r][c] || 0);
+            if (stageC <= 0) continue;
+            for (let c = 0; c < grid[r].length; c++) {
+              const v = grid[r][c] || 0;
+              if (v > 0) {
+                const ik = I * (v / stageC);
+                const dt = ik * ik * specs[v].esrOhm * specs[v].rth;
+                if (!opPoints[v] || dt > opPoints[v].dt) opPoints[v] = { i: ik, dt };
+              }
+            }
+          }
+        }
+
+        // --- Chart 1: Ripple Current vs ΔT ---
+        {
+          const cv = $('cvThermDt');
+          if (cv && cv.offsetParent !== null) {
+            const dpr = window.devicePixelRatio || 1, rect = cv.getBoundingClientRect();
+            const W = Math.max(260, Math.round(rect.width)), H = Math.max(160, Math.round(rect.height));
+            if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+            const ctx = cv.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const padL = 46, padR = 18, padT = 14, padB = 24, plotW = W - padL - padR, plotH = H - padT - padB;
+            const maxI = Math.max(8, Math.ceil(specs[100].iMaxA * 1.4));
+            const maxDt = Math.max(35, Math.ceil(specs[100].dtAllow * 1.8));
+            const toX = (i) => padL + (i / maxI) * plotW;
+            const toY = (dt) => padT + plotH - (Math.min(dt, maxDt) / maxDt) * plotH;
+
+            ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+            for (let g = 0; g <= 4; g++) { const y = padT + (plotH * g) / 4; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); }
+            for (let g = 0; g <= 5; g++) { const x = padL + (plotW * g) / 5; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke(); }
+
+            // ΔT limit dashed line
+            const yLim = toY(specs[100].dtAllow);
+            ctx.strokeStyle = '#f87171'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.moveTo(padL, yLim); ctx.lineTo(padL + plotW, yLim); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#f87171'; ctx.font = 'bold 10px ui-monospace, Consolas, monospace'; ctx.textAlign = 'right';
+            ctx.fillText(`許容 ΔT=${fmt(specs[100].dtAllow,0)}℃`, padL + plotW - 4, yLim - 4);
+
+            // Curves for 100 / 47 / 22 nF
+            PART_CAPS.forEach((cap) => {
+              const s = specs[cap];
+              ctx.strokeStyle = colors[cap]; ctx.lineWidth = 2; ctx.beginPath();
+              let started = false;
+              for (let k = 0; k <= 120; k++) {
+                const curI = (maxI * k) / 120;
+                const dt = curI * curI * s.esrOhm * s.rth;
+                if (dt > maxDt * 1.05) break;
+                const x = toX(curI), y = toY(dt);
+                if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+              }
+              ctx.stroke();
+
+              // Active bank operating point marker
+              const op = opPoints[cap];
+              if (op && op.i <= maxI) {
+                const ox = toX(op.i), oy = toY(op.dt);
+                ctx.fillStyle = colors[cap];
+                ctx.beginPath(); ctx.arc(ox, oy, 4.5, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
+              }
+            });
+
+            // Axes
+            ctx.fillStyle = '#94a3b8'; ctx.font = '10px ui-monospace, Consolas, monospace';
+            ctx.textAlign = 'right';
+            for (let g = 0; g <= 4; g++) {
+              const val = (maxDt * (4 - g)) / 4;
+              ctx.fillText(`${fmt(val,0)}℃`, padL - 5, padT + (plotH * g) / 4 + 3);
+            }
+            ctx.textAlign = 'center';
+            for (let g = 0; g <= 5; g++) {
+              const val = (maxI * g) / 5;
+              ctx.fillText(`${fmt(val,1)}A`, padL + (plotW * g) / 5, H - 6);
+            }
+
+            $('footThermDt').innerHTML = `
+              <span style="color:#38bdf8;">100nF≤${fmt(specs[100].iMaxA,2)}A</span>
+              <span style="color:#2dd4bf;">47nF≤${fmt(specs[47].iMaxA,2)}A</span>
+              <span style="color:#c084fc;">22nF≤${fmt(specs[22].iMaxA,2)}A</span>
+              <span style="color:#e2e8f0;">●=${state.activeBank}現在点</span>
+            `;
+          }
+        }
+
+        // --- Chart 2: Frequency (10kHz–1MHz, log) vs ESR [mΩ] ---
+        {
+          const cv = $('cvThermEsr');
+          if (cv && cv.offsetParent !== null) {
+            const dpr = window.devicePixelRatio || 1, rect = cv.getBoundingClientRect();
+            const W = Math.max(260, Math.round(rect.width)), H = Math.max(160, Math.round(rect.height));
+            if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+            const ctx = cv.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const padL = 48, padR = 18, padT = 14, padB = 24, plotW = W - padL - padR, plotH = H - padT - padB;
+            const logMin = Math.log10(10e3), logMax = Math.log10(1000e3);
+            const maxEsrMohm = Math.min(400, Math.max(80, Math.ceil(partThermalSpec(22, 30e3).esrOhm * 1e3 / 20) * 20));
+            const toX = (f) => padL + ((Math.log10(f) - logMin) / (logMax - logMin)) * plotW;
+            const toY = (mOhm) => padT + plotH - (Math.min(mOhm, maxEsrMohm) / maxEsrMohm) * plotH;
+
+            ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+            for (let g = 0; g <= 4; g++) { const y = padT + (plotH * g) / 4; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); }
+            [10e3, 30e3, 100e3, 300e3, 1000e3].forEach((f) => { const x = toX(f); ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke(); });
+
+            // Current f0 vertical line
+            if (fHz >= 10e3 && fHz <= 1000e3) {
+              const xf = toX(fHz);
+              ctx.strokeStyle = '#fbbf24'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.4;
+              ctx.beginPath(); ctx.moveTo(xf, padT); ctx.lineTo(xf, padT + plotH); ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 10px ui-monospace, Consolas, monospace'; ctx.textAlign = 'left';
+              ctx.fillText(`f0=${fmt(state.f0Khz,0)}kHz`, Math.min(padL + plotW - 60, xf + 4), padT + 11);
+            }
+
+            PART_CAPS.forEach((cap) => {
+              ctx.strokeStyle = colors[cap]; ctx.lineWidth = 2; ctx.beginPath();
+              for (let k = 0; k <= 120; k++) {
+                const lf = logMin + ((logMax - logMin) * k) / 120;
+                const f = Math.pow(10, lf);
+                const mOhm = partThermalSpec(cap, f).esrOhm * 1e3;
+                const x = toX(f), y = toY(mOhm);
+                if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+              }
+              ctx.stroke();
+            });
+
+            ctx.fillStyle = '#94a3b8'; ctx.font = '10px ui-monospace, Consolas, monospace';
+            ctx.textAlign = 'right';
+            for (let g = 0; g <= 4; g++) {
+              const val = (maxEsrMohm * (4 - g)) / 4;
+              ctx.fillText(`${fmt(val,0)}mΩ`, padL - 5, padT + (plotH * g) / 4 + 3);
+            }
+            ctx.textAlign = 'center';
+            [[10e3,'10k'],[30e3,'30k'],[100e3,'100k'],[300e3,'300k'],[1000e3,'1M']].forEach(([f, lbl]) => {
+              ctx.fillText(lbl, toX(f), H - 6);
+            });
+
+            $('footThermEsr').innerHTML = `
+              <span style="color:#38bdf8;">100nF: ${fmt(specs[100].esrOhm*1e3,1)}mΩ</span>
+              <span style="color:#2dd4bf;">47nF: ${fmt(specs[47].esrOhm*1e3,1)}mΩ</span>
+              <span style="color:#c084fc;">22nF: ${fmt(specs[22].esrOhm*1e3,1)}mΩ</span>
+              <span style="color:#fbbf24;">@${fmt(state.f0Khz,1)}kHz</span>
+            `;
+          }
+        }
+      }
+
       function renderAll() {
         const sys = solveSystem();
         renderOverview(sys);
         renderWaveforms(sys);
         renderDesigner(sys);
+        renderThermalCharts(sys);
       }
 
       // ===== Input Sync =====
@@ -2038,7 +2251,11 @@
           cv.addEventListener('mouseleave', () => { const reg = scopeRegistry[cid]; if (reg) drawDualScope(cid, reg.footId, reg.cfg, -1); });
         });
 
-        window.addEventListener('resize', () => { if (lastWaveData) renderWaveforms(solveSystem()); });
+        window.addEventListener('resize', () => {
+          const sys = solveSystem();
+          if (lastWaveData) renderWaveforms(sys);
+          renderThermalCharts(sys);
+        });
 
         $('btnLoadPaper8kW').addEventListener('click', loadPaper8kWPreset);
         $('btnResetPreset').addEventListener('click', load85kHzPreset);
