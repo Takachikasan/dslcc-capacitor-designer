@@ -453,8 +453,28 @@
                     <div class="input-wrap"><input type="number" id="vPeakLimit" value="504" min="10" max="630" step="10" /><span class="input-unit">Vpk</span></div>
                   </div>
                   <div class="form-field">
-                    <label for="iCapLimit">許容電流目安/個</label>
-                    <div class="input-wrap"><input type="number" id="iCapLimit" value="5.0" min="0.1" max="50" step="0.1" /><span class="input-unit">Arms</span></div>
+                    <label for="ambTempC">周囲温度 Ta</label>
+                    <div class="input-wrap"><input type="number" id="ambTempC" value="25" min="-40" max="115" step="5" /><span class="input-unit">°C</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="dtLimitC">許容温度上昇 ΔT (TDK標準20℃)</label>
+                    <div class="input-wrap"><input type="number" id="dtLimitC" value="20" min="5" max="60" step="1" /><span class="input-unit">°C</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="tanDelta">C0G 誘電正接 tanδ</label>
+                    <div class="input-wrap"><input type="number" id="tanDelta" value="0.0005" min="0.0001" max="0.005" step="0.0001" /><span class="input-unit">-</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="rth100">Rth 100nF (5750)</label>
+                    <div class="input-wrap"><input type="number" id="rth100" value="35" min="5" max="150" step="1" /><span class="input-unit">°C/W</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="rth47">Rth 47nF (4532)</label>
+                    <div class="input-wrap"><input type="number" id="rth47" value="50" min="5" max="150" step="1" /><span class="input-unit">°C/W</span></div>
+                  </div>
+                  <div class="form-field">
+                    <label for="rth22">Rth 22nF (3225)</label>
+                    <div class="input-wrap"><input type="number" id="rth22" value="75" min="5" max="200" step="1" /><span class="input-unit">°C/W</span></div>
                   </div>
                   <div class="form-field">
                     <label for="maxDiff">段間並列差上限</label>
@@ -654,9 +674,9 @@
                 <div class="kpi-sub" id="kpiMaxStageVrms">RMS: -- V / 630V比 --%</div>
               </div>
               <div class="kpi">
-                <div class="kpi-label"><span>最大電流 / 1個</span><span class="badge badge-ok" id="kpiCurrBadge">OK</span></div>
+                <div class="kpi-label"><span>最大電流 / 自己発熱 ΔT</span><span class="badge badge-ok" id="kpiCurrBadge">OK</span></div>
                 <div class="kpi-val" id="kpiMaxCapCurr">-- Arms</div>
-                <div class="kpi-sub" id="kpiCapCount">-- 個 (--直列)</div>
+                <div class="kpi-sub" id="kpiCapCount">ΔT=--°C (T=--°C) / --個</div>
               </div>
             </div>
 
@@ -693,7 +713,7 @@
                     <th style="text-align:right;">誤差</th>
                     <th style="text-align:right;">総個数</th>
                     <th style="text-align:right;">最大段 Vpk</th>
-                    <th style="text-align:right;">最大 I/個</th>
+                    <th style="text-align:right;">最大 I/個 (ΔT)</th>
                     <th>判定</th>
                     <th>操作</th>
                   </tr>
@@ -713,9 +733,9 @@
     (() => {
       // ===== TDK 630V C0G MLCC Catalog =====
       const PARTS = {
-        100: { cap: 100, pn: 'CGA9Q1C0G2J104J280KC', size: '5750', ratedVdc: 630, tol: 5, pitchX: 7.5, pitchY: 6.5, cls: 'v100', chipCls: 'p100' },
-        47:  { cap: 47,  pn: 'C4532C0G2J473J320KA',  size: '4532', ratedVdc: 630, tol: 5, pitchX: 6.2, pitchY: 4.8, cls: 'v47',  chipCls: 'p47' },
-        22:  { cap: 22,  pn: 'C3225C0G2J223J230AA',  size: '3225', ratedVdc: 630, tol: 5, pitchX: 4.8, pitchY: 4.0, cls: 'v22',  chipCls: 'p22' }
+        100: { cap: 100, pn: 'CGA9Q1C0G2J104J280KC', size: '5750', ratedVdc: 630, tMaxC: 125, rElecOhm: 0.005, tol: 5, pitchX: 7.5, pitchY: 6.5, cls: 'v100', chipCls: 'p100' },
+        47:  { cap: 47,  pn: 'C4532C0G2J473J320KA',  size: '4532', ratedVdc: 630, tMaxC: 125, rElecOhm: 0.007, tol: 5, pitchX: 6.2, pitchY: 4.8, cls: 'v47',  chipCls: 'p47' },
+        22:  { cap: 22,  pn: 'C3225C0G2J223J230AA',  size: '3225', ratedVdc: 630, tMaxC: 125, rElecOhm: 0.010, tol: 5, pitchX: 4.8, pitchY: 4.0, cls: 'v22',  chipCls: 'p22' }
       };
       const PART_CAPS = [100, 47, 22];
       const RATED_VDC = 630;
@@ -787,7 +807,10 @@
         activeBank: 'Cpc',
         brushVal: 100,
         maxSC: 6, maxPC: 10, maxST: 6, maxPT: 8,
-        vPeakLimit: 504, iCapLimit: 5.0, maxDiff: 2, sortMode: 'error', enforceLimits: true,
+        vPeakLimit: 504,
+        ambTempC: 25, dtLimitC: 20, tanDelta: 0.0005,
+        rth100: 35, rth47: 50, rth22: 75,
+        maxDiff: 2, sortMode: 'error', enforceLimits: true,
 
         grids: {
           Cpc: createEmptyGrid(6, 10),
@@ -807,6 +830,23 @@
         return BANK_META[bankId].group === 'C'
           ? { S: state.maxSC, P: state.maxPC }
           : { S: state.maxST, P: state.maxPT };
+      }
+
+      // ===== Per-Part Thermal Current Model (TDK C0G ΔT & Tmax=125°C) =====
+      function partRth(capNf) {
+        if (capNf === 100) return state.rth100 || 35;
+        if (capNf === 47)  return state.rth47  || 50;
+        return state.rth22 || 75;
+      }
+
+      function partThermalSpec(capNf, fHz = state.f0Khz * 1e3) {
+        const p = PARTS[capNf] || PARTS[100];
+        const w = 2 * Math.PI * Math.max(100, fHz);
+        const esrOhm = p.rElecOhm + state.tanDelta / (w * capNf * 1e-9);
+        const rth = partRth(capNf);
+        const dtAllow = Math.max(1, Math.min(state.dtLimitC, p.tMaxC - state.ambTempC));
+        const iMaxA = Math.sqrt(dtAllow / (rth * esrOhm));
+        return { esrOhm, rth, dtAllow, tMaxC: p.tMaxC, iMaxA };
       }
 
       function showToast(msg) {
@@ -1103,7 +1143,9 @@
         const rowStats = [];
         let invSum = 0, activeSeriesCount = 0, totalCaps = 0;
         let maxStageVrms = 0, maxStageVpeak = 0, maxCapI = 0;
+        let maxDeltaT = 0, maxSurfaceT = state.ambTempC, maxThermRatio = 0, totalLossW = 0;
         const bom = gridBom(grid);
+        const fHz = state.f0Khz * 1e3;
 
         for (let r = 0; r < grid.length; r++) {
           let stageCapNf = 0, count = 0, maxCellCap = 0;
@@ -1118,14 +1160,35 @@
             const cumCapNf = 1 / invSum;
             const stageVrms = I / (w * stageCapNf * 1e-9);
             const stageVpeak = stageVrms * Math.SQRT2;
-            // In parallel, current divides proportionally to capacitance: I_k = I * (C_k / C_stage)
             const capImax = I * (maxCellCap / stageCapNf);
+
+            // Evaluate thermal rise ΔT = I_k^2 * ESR_k(f0) * Rth_k for every cap in stage
+            let rowMaxDt = 0, rowMaxSurfT = state.ambTempC, rowMaxRatio = 0;
+            for (let c = 0; c < grid[r].length; c++) {
+              const v = grid[r][c] || 0;
+              if (v > 0) {
+                const ik = I * (v / stageCapNf);
+                const th = partThermalSpec(v, fHz);
+                const pk = ik * ik * th.esrOhm;
+                const dtk = pk * th.rth;
+                const surfT = state.ambTempC + dtk;
+                const ratio = dtk / th.dtAllow;
+                totalLossW += pk;
+                if (dtk > rowMaxDt) rowMaxDt = dtk;
+                if (surfT > rowMaxSurfT) rowMaxSurfT = surfT;
+                if (ratio > rowMaxRatio) rowMaxRatio = ratio;
+              }
+            }
+
             if (stageVrms > maxStageVrms) maxStageVrms = stageVrms;
             if (stageVpeak > maxStageVpeak) maxStageVpeak = stageVpeak;
             if (capImax > maxCapI) maxCapI = capImax;
-            rowStats.push({ row: r, count, stageCapNf, cumCapNf, stageVrms, stageVpeak, capImax });
+            if (rowMaxDt > maxDeltaT) maxDeltaT = rowMaxDt;
+            if (rowMaxSurfT > maxSurfaceT) maxSurfaceT = rowMaxSurfT;
+            if (rowMaxRatio > maxThermRatio) maxThermRatio = rowMaxRatio;
+            rowStats.push({ row: r, count, stageCapNf, cumCapNf, stageVrms, stageVpeak, capImax, rowMaxDt, rowMaxSurfT, rowMaxRatio });
           } else {
-            rowStats.push({ row: r, count: 0, stageCapNf: 0, cumCapNf: null, stageVrms: null, stageVpeak: null, capImax: null });
+            rowStats.push({ row: r, count: 0, stageCapNf: 0, cumCapNf: null, stageVrms: null, stageVpeak: null, capImax: null, rowMaxDt: null, rowMaxSurfT: null, rowMaxRatio: 0 });
           }
         }
 
@@ -1136,12 +1199,15 @@
         const errPct = targetNf > 0 ? (errNf / targetNf) * 100 : 0;
         const activeCounts = rowStats.filter((x) => x.count > 0).map((x) => x.count);
 
+        const iStatus = (maxSurfaceT > 125 || maxThermRatio > 1.3) ? 'danger' : (maxThermRatio > 1.0 ? 'warn' : 'ok');
+
         return {
           bankId, targetNf, I, rowStats, activeCounts, activeSeriesCount, totalCaps, bom,
           totalCapNf, totalVrms, totalVpeak, maxStageVrms, maxStageVpeak, maxCapI,
+          maxDeltaT, maxSurfaceT, maxThermRatio, totalLossW,
           errNf, errPct,
           vStatus: maxStageVpeak > RATED_VDC ? 'danger' : (maxStageVpeak > state.vPeakLimit ? 'warn' : 'ok'),
-          iStatus: maxCapI > state.iCapLimit * 1.15 ? 'danger' : (maxCapI > state.iCapLimit ? 'warn' : 'ok')
+          iStatus
         };
       }
 
@@ -1189,10 +1255,12 @@
         }
 
         // 1) Single-part non-uniform search for each enabled part (100, 47, 22)
+        const fHz = state.f0Khz * 1e3;
         enabledCaps.forEach((unit) => {
+          const th = partThermalSpec(unit, fHz);
           let Pmin = 1;
           if (state.enforceLimits && I > 0) {
-            Pmin = Math.max(1, Math.ceil(I / state.iCapLimit - 1e-9), Math.ceil((Math.SQRT2 * I) / (w * unit * 1e-9 * state.vPeakLimit) - 1e-9));
+            Pmin = Math.max(1, Math.ceil(I / th.iMaxA - 1e-9), Math.ceil((Math.SQRT2 * I) / (w * unit * 1e-9 * state.vPeakLimit) - 1e-9));
           }
           if (Pmin > Pmax) return;
 
@@ -1207,6 +1275,7 @@
                 if (Math.abs(errPct) > 25 && results.length >= TOP_K) return;
                 const lastVal = tuple[S - 1], spread = firstVal - lastVal;
                 const maxStageVrms = I / (w * lastVal * unit * 1e-9), maxStageVpeak = maxStageVrms * Math.SQRT2, maxCapI = I / lastVal;
+                const maxDt = maxCapI * maxCapI * th.esrOhm * th.rth;
                 const pat = Array.from(tuple.subarray(0, S));
                 const stageRows = pat.map((cnt) => Array(cnt).fill(unit));
                 consider({
@@ -1217,9 +1286,9 @@
                   patternLabel: `${pat.join('-')} (${S}直)`,
                   stageRows,
                   series: S, totalCaps: sumCaps, capNf, errNf, errPct, spread,
-                  maxStageVrms, maxStageVpeak, maxCapI,
+                  maxStageVrms, maxStageVpeak, maxCapI, maxDt,
                   vOk: maxStageVpeak <= state.vPeakLimit + 1e-6,
-                  iOk: maxCapI <= state.iCapLimit + 1e-6
+                  iOk: maxDt <= th.dtAllow + 1e-6 && (state.ambTempC + maxDt) <= th.tMaxC + 1e-6
                 });
                 return;
               }
@@ -1238,6 +1307,7 @@
           const maxA = state.use100 ? Pmax : 0;
           const maxB = state.use47 ? Pmax : 0;
           const maxC = state.use22 ? Pmax : 0;
+          const th100 = partThermalSpec(100, fHz), th47 = partThermalSpec(47, fHz), th22 = partThermalSpec(22, fHz);
 
           for (let a = 0; a <= maxA; a++) {
             for (let b = 0; b <= Math.min(maxB, Pmax - a); b++) {
@@ -1245,15 +1315,21 @@
                 const cnt = a + b + c;
                 if (cnt === 0) continue;
                 const kinds = (a > 0 ? 1 : 0) + (b > 0 ? 1 : 0) + (c > 0 ? 1 : 0);
-                if (kinds < 2) continue; // single-part already covered above
+                if (kinds < 2) continue;
 
                 const stageCapNf = a * 100 + b * 47 + c * 22;
                 const maxCellCap = a > 0 ? 100 : (b > 0 ? 47 : 22);
                 const maxStageVrms = I / (w * stageCapNf * 1e-9);
                 const maxStageVpeak = maxStageVrms * Math.SQRT2;
                 const maxCapI = I * (maxCellCap / stageCapNf);
+
+                // Check thermal rise ΔT for EVERY present capacitor type in this stage
+                let maxDt = 0, iOk = true;
+                if (a > 0) { const ia = I * (100 / stageCapNf); const dt = ia * ia * th100.esrOhm * th100.rth; if (dt > maxDt) maxDt = dt; if (dt > th100.dtAllow + 1e-6 || state.ambTempC + dt > th100.tMaxC) iOk = false; }
+                if (b > 0) { const ib = I * (47 / stageCapNf);  const dt = ib * ib * th47.esrOhm * th47.rth;   if (dt > maxDt) maxDt = dt; if (dt > th47.dtAllow + 1e-6 || state.ambTempC + dt > th47.tMaxC) iOk = false; }
+                if (c > 0) { const ic = I * (22 / stageCapNf);  const dt = ic * ic * th22.esrOhm * th22.rth;   if (dt > maxDt) maxDt = dt; if (dt > th22.dtAllow + 1e-6 || state.ambTempC + dt > th22.tMaxC) iOk = false; }
+
                 const vOk = maxStageVpeak <= state.vPeakLimit + 1e-6;
-                const iOk = maxCapI <= state.iCapLimit + 1e-6;
                 if (state.enforceLimits && (!vOk || !iOk)) continue;
 
                 for (let S = 1; S <= Smax; S++) {
@@ -1273,7 +1349,7 @@
                     patternLabel: `${S}直 × (${partsDesc})`,
                     stageRows,
                     series: S, totalCaps: S * cnt, capNf, errNf, errPct, spread: 0,
-                    maxStageVrms, maxStageVpeak, maxCapI, vOk, iOk
+                    maxStageVrms, maxStageVpeak, maxCapI, maxDt, vOk, iOk
                   });
                 }
               }
@@ -1487,7 +1563,8 @@
           b.classList.toggle('active', parseInt(b.dataset.brush, 10) === state.brushVal);
         });
 
-        $('bankBomLine').textContent = `内訳: 100nF×${m.bom[100]} / 47nF×${m.bom[47]} / 22nF×${m.bom[22]} (計 ${m.bom.total}個)`;
+        const th100 = partThermalSpec(100), th47 = partThermalSpec(47), th22 = partThermalSpec(22);
+        $('bankBomLine').textContent = `熱上限(ΔT≤${fmt(th100.dtAllow,0)}℃ @${fmt(state.f0Khz,0)}kHz): 100nF≤${fmt(th100.iMaxA,1)}A / 47nF≤${fmt(th47.iMaxA,1)}A / 22nF≤${fmt(th22.iMaxA,1)}A  |  計${m.bom.total}個`;
 
         $('kpiTotalCap').textContent = `${fmt(m.totalCapNf, 2)} nF`;
         $('kpiTargetCap').textContent = `目標: ${fmt(m.targetNf, 2)} nF (差 ${m.errNf >= 0 ? '+' : ''}${fmt(m.errNf, 2)} nF)`;
@@ -1508,15 +1585,15 @@
         vb.className = 'badge ' + (m.vStatus === 'ok' ? 'badge-ok' : m.vStatus === 'warn' ? 'badge-warn' : 'badge-danger');
 
         $('kpiMaxCapCurr').textContent = `${fmt(m.maxCapI, 2)} Arms`;
-        $('kpiCapCount').textContent = `総個数: ${m.totalCaps} 個 (${m.activeSeriesCount}直列)`;
+        $('kpiCapCount').textContent = `ΔT=${fmt(m.maxDeltaT, 1)}°C (T=${fmt(m.maxSurfaceT, 0)}°C) / 損失 ${fmt(m.totalLossW, 2)}W`;
         const ib = $('kpiCurrBadge');
-        ib.textContent = m.iStatus === 'ok' ? 'OK' : m.iStatus === 'warn' ? '目安超過' : '高負荷';
+        ib.textContent = m.iStatus === 'ok' ? 'OK' : m.iStatus === 'warn' ? 'ΔT超過' : '過熱注意';
         ib.className = 'badge ' + (m.iStatus === 'ok' ? 'badge-ok' : m.iStatus === 'warn' ? 'badge-warn' : 'badge-danger');
 
         const grid = state.grids[id];
         let html = '<thead><tr>';
         html += `<th class="th-sub" colspan="2"></th><th class="th-parallel-banner" colspan="${P}">並 列 (最大 ${P})</th>`;
-        html += `<th class="th-metric" rowspan="2">段並列<br>(nF)</th><th class="th-metric" rowspan="2">累計直列<br>(nF)</th><th class="th-metric" rowspan="2">段電圧<br>(Vrms / Vpk)</th><th class="th-metric" rowspan="2">最大I/個<br>(Arms)</th>`;
+        html += `<th class="th-metric" rowspan="2">段並列<br>(nF)</th><th class="th-metric" rowspan="2">累計直列<br>(nF)</th><th class="th-metric" rowspan="2">段電圧<br>(Vrms / Vpk)</th><th class="th-metric" rowspan="2">最大I / ΔT<br>(Arms / °C)</th>`;
         html += '</tr><tr><th class="th-sub"></th><th class="th-sub">段</th>';
         for (let c = 1; c <= P; c++) html += `<th class="th-sub">${c}</th>`;
         html += '</tr></thead><tbody>';
@@ -1536,11 +1613,11 @@
           }
           if (rs.count > 0) {
             const vc = rs.stageVpeak > RATED_VDC ? 'status-danger' : (rs.stageVpeak > state.vPeakLimit ? 'status-warn' : 'status-ok');
-            const ic = rs.capImax > state.iCapLimit * 1.15 ? 'status-danger' : (rs.capImax > state.iCapLimit ? 'status-warn' : 'status-ok');
+            const ic = (rs.rowMaxSurfT > 125 || rs.rowMaxRatio > 1.3) ? 'status-danger' : (rs.rowMaxRatio > 1.0 ? 'status-warn' : 'status-ok');
             html += `<td class="metric-cell">${fmt(rs.stageCapNf, 0)}</td>`;
             html += `<td class="metric-cell${r === lastActive ? ' highlight' : ''}">${fmt(rs.cumCapNf, 3)}</td>`;
             html += `<td class="metric-cell ${vc}">${fmt(rs.stageVrms, 1)} / ${fmt(rs.stageVpeak, 1)}</td>`;
-            html += `<td class="metric-cell ${ic}">${fmt(rs.capImax, 2)}</td>`;
+            html += `<td class="metric-cell ${ic}">${fmt(rs.capImax, 2)}A / +${fmt(rs.rowMaxDt, 1)}℃</td>`;
           } else {
             html += `<td class="metric-cell muted">0</td><td class="metric-cell muted">—</td><td class="metric-cell muted">—</td><td class="metric-cell muted">—</td>`;
           }
@@ -1552,11 +1629,11 @@
         const cands = state.candidates[id] || [];
         $('candCount').textContent = String(cands.length);
         if (!cands.length) {
-          $('candTbody').innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#64748b;">上限 (${S}直×${P}並) 内で条件を満たす候補がありません。許容電流・電圧上限や使用部品を確認してください。</td></tr>`;
+          $('candTbody').innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#64748b;">上限 (${S}直×${P}並) 内で温度・耐圧条件を満たす候補がありません。許容ΔT・耐圧上限や使用部品を確認してください。</td></tr>`;
         } else {
           $('candTbody').innerHTML = cands.map((c, idx) => {
             const sign = c.errPct >= 0 ? '+' : '';
-            const badge = (c.vOk && c.iOk) ? '<span class="badge badge-ok">OK</span>' : (!c.vOk ? '<span class="badge badge-danger">電圧超過</span>' : '<span class="badge badge-warn">電流超過</span>');
+            const badge = (c.vOk && c.iOk) ? '<span class="badge badge-ok">OK</span>' : (!c.vOk ? '<span class="badge badge-danger">電圧超過</span>' : '<span class="badge badge-warn">ΔT超過</span>');
             const pBadge = c.isMixed ? `<span class="badge badge-neutral">混在</span>` : `<span class="part-chip ${c.partChip}" style="font-size:0.7rem;padding:1px 5px;">${c.partLabel}</span>`;
             return `<tr>
               <td class="mono">${idx + 1}</td>
@@ -1566,7 +1643,7 @@
               <td class="num">${sign}${fmt(c.errPct, 2)}%</td>
               <td class="num">${c.totalCaps} 個</td>
               <td class="num">${fmt(c.maxStageVpeak, 1)} V</td>
-              <td class="num">${fmt(c.maxCapI, 2)} A</td>
+              <td class="num">${fmt(c.maxCapI, 2)}A (+${fmt(c.maxDt, 1)}℃)</td>
               <td>${badge}</td>
               <td><button type="button" class="btn-secondary btn-sm" data-apply-cand="${idx}">適用</button></td>
             </tr>`;
@@ -1605,7 +1682,9 @@
 
         $('maxSC').value = state.maxSC; $('maxPC').value = state.maxPC;
         $('maxST').value = state.maxST; $('maxPT').value = state.maxPT;
-        $('vPeakLimit').value = state.vPeakLimit; $('iCapLimit').value = state.iCapLimit;
+        $('vPeakLimit').value = state.vPeakLimit;
+        $('ambTempC').value = state.ambTempC; $('dtLimitC').value = state.dtLimitC; $('tanDelta').value = state.tanDelta;
+        $('rth100').value = state.rth100; $('rth47').value = state.rth47; $('rth22').value = state.rth22;
         $('maxDiff').value = String(state.maxDiff); $('sortMode').value = state.sortMode;
         $('enforceLimits').checked = state.enforceLimits;
       }
@@ -1645,7 +1724,12 @@
         const nPT = Math.min(16, Math.max(1, parseInt($('maxPT').value, 10) || 8));
 
         state.vPeakLimit = Math.max(10, parseFloat($('vPeakLimit').value) || 504);
-        state.iCapLimit = Math.max(0.1, parseFloat($('iCapLimit').value) || 5.0);
+        state.ambTempC = Math.min(115, Math.max(-40, parseFloat($('ambTempC').value) || 25));
+        state.dtLimitC = Math.min(80, Math.max(1, parseFloat($('dtLimitC').value) || 20));
+        state.tanDelta = Math.min(0.01, Math.max(0.00005, parseFloat($('tanDelta').value) || 0.0005));
+        state.rth100 = Math.max(5, parseFloat($('rth100').value) || 35);
+        state.rth47 = Math.max(5, parseFloat($('rth47').value) || 50);
+        state.rth22 = Math.max(5, parseFloat($('rth22').value) || 75);
         state.maxDiff = parseInt($('maxDiff').value, 10);
         state.sortMode = $('sortMode').value;
         state.enforceLimits = $('enforceLimits').checked;
@@ -1862,7 +1946,7 @@
           'f0Khz', 'kCoupling', 'epDc', 'esDc', 'lptUh', 'lstUh', 'pmaxKw', 'lfRatioMode', 'lpcUh', 'lscUh',
           'use100', 'use47', 'use22', 'allowMixed', 'applyZvsCst', 'useActualCaps',
           'zvsIoffMin', 'esMinDc', 'mosCoss', 'mosTd', 'rcOhm', 'rtOhm', 'loadMode', 'racOhm',
-          'maxSC', 'maxPC', 'maxST', 'maxPT', 'vPeakLimit', 'iCapLimit', 'maxDiff', 'sortMode', 'enforceLimits'
+          'maxSC', 'maxPC', 'maxST', 'maxPT', 'vPeakLimit', 'ambTempC', 'dtLimitC', 'tanDelta', 'rth100', 'rth47', 'rth22', 'maxDiff', 'sortMode', 'enforceLimits'
         ];
         ids.forEach((id) => {
           $(id).addEventListener('input', () => { readInputs(); renderAll(); saveToStorage(); scheduleAutoHistory(); });
