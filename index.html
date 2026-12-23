@@ -449,6 +449,10 @@
                     <div class="input-wrap"><input type="number" id="maxPT" value="8" min="1" max="16" step="1" /><span class="input-unit">個</span></div>
                   </div>
                   <div class="form-field">
+                    <label for="maxP22">22nF (3225) 最大並列</label>
+                    <div class="input-wrap"><input type="number" id="maxP22" value="16" min="1" max="24" step="1" /><span class="input-unit">個</span></div>
+                  </div>
+                  <div class="form-field">
                     <label for="vPeakLimit">許容ピーク電圧/個</label>
                     <div class="input-wrap"><input type="number" id="vPeakLimit" value="504" min="10" max="630" step="10" /><span class="input-unit">Vpk</span></div>
                   </div>
@@ -847,17 +851,17 @@
 
         activeBank: 'Cpc',
         brushVal: 100,
-        maxSC: 6, maxPC: 10, maxST: 6, maxPT: 8,
+        maxSC: 6, maxPC: 10, maxST: 6, maxPT: 8, maxP22: 16,
         vPeakLimit: 504,
         ambTempC: 25, dtLimitC: 20, tanDelta: 0.0005,
         rth100: 35, rth47: 50, rth22: 75,
         maxDiff: 2, sortMode: 'error', enforceLimits: true,
 
         grids: {
-          Cpc: createEmptyGrid(6, 10),
-          Cpt: createEmptyGrid(6, 8),
-          Cst: createEmptyGrid(6, 8),
-          Csc: createEmptyGrid(6, 10)
+          Cpc: createEmptyGrid(6, 16),
+          Cpt: createEmptyGrid(6, 16),
+          Cst: createEmptyGrid(6, 16),
+          Csc: createEmptyGrid(6, 16)
         },
         candidates: { Cpc: [], Cpt: [], Cst: [], Csc: [] }
       };
@@ -868,9 +872,11 @@
       const $ = (id) => document.getElementById(id);
 
       function bankLimit(bankId) {
-        return BANK_META[bankId].group === 'C'
-          ? { S: state.maxSC, P: state.maxPC }
-          : { S: state.maxST, P: state.maxPT };
+        const S = BANK_META[bankId].group === 'C' ? state.maxSC : state.maxST;
+        const P = BANK_META[bankId].group === 'C' ? state.maxPC : state.maxPT;
+        const P22 = Math.max(P, state.maxP22 || 16);
+        const cols = state.use22 ? P22 : P;
+        return { S, P, P22, cols };
       }
 
       // ===== Per-Part Thermal Current Model (TDK C0G ΔT & Tmax=125°C) =====
@@ -926,11 +932,11 @@
 
       function resizeAllGrids() {
         BANK_IDS.forEach((id) => {
-          const { S, P } = bankLimit(id);
+          const { S, cols } = bankLimit(id);
           const oldG = state.grids[id] || [];
-          const next = createEmptyGrid(S, P);
+          const next = createEmptyGrid(S, cols);
           for (let r = 0; r < Math.min(S, oldG.length); r++) {
-            for (let c = 0; c < Math.min(P, oldG[r].length); c++) next[r][c] = Number(oldG[r][c]) || 0;
+            for (let c = 0; c < Math.min(cols, oldG[r].length); c++) next[r][c] = Number(oldG[r][c]) || 0;
           }
           state.grids[id] = next;
         });
@@ -938,11 +944,11 @@
 
       // Apply candidate rows (array of arrays of cap values per stage)
       function applyRowsToBank(bankId, stageRows) {
-        const { S, P } = bankLimit(bankId);
-        const g = createEmptyGrid(S, P);
+        const { S, cols } = bankLimit(bankId);
+        const g = createEmptyGrid(S, cols);
         stageRows.forEach((caps, r) => {
           if (r >= S) return;
-          caps.slice(0, P).forEach((val, c) => { g[r][c] = val; });
+          caps.slice(0, cols).forEach((val, c) => { g[r][c] = val; });
         });
         state.grids[bankId] = g;
       }
@@ -1256,7 +1262,7 @@
       function optimizeBank(bankId, sys, applyBest = false) {
         if (!sys.valid) { state.candidates[bankId] = []; return { ms: 0, error: sys.error }; }
         const t0 = performance.now();
-        const { S: Smax, P: Pmax } = bankLimit(bankId);
+        const { S: Smax, P: Pmax, P22: Pmax22 } = bankLimit(bankId);
         const target = sys.idealNf[bankId], I = sys.capCurr[bankId];
         const w = 2 * Math.PI * (state.f0Khz * 1e3);
 
@@ -1299,15 +1305,17 @@
         const fHz = state.f0Khz * 1e3;
         enabledCaps.forEach((unit) => {
           const th = partThermalSpec(unit, fHz);
+          const uPmax = unit === 22 ? Pmax22 : Pmax;
           let Pmin = 1;
           if (state.enforceLimits && I > 0) {
             Pmin = Math.max(1, Math.ceil(I / th.iMaxA - 1e-9), Math.ceil((Math.SQRT2 * I) / (w * unit * 1e-9 * state.vPeakLimit) - 1e-9));
           }
-          if (Pmin > Pmax) return;
+          if (Pmin > uPmax) return;
 
-          const inv = new Float64Array(Pmax + 1);
-          for (let p = 1; p <= Pmax; p++) inv[p] = 1 / p;
+          const inv = new Float64Array(uPmax + 1);
+          for (let p = 1; p <= uPmax; p++) inv[p] = 1 / p;
           const tuple = new Int32Array(Smax);
+          const Rtarget = unit / target;
 
           for (let S = 1; S <= Smax; S++) {
             function dfs(idx, maxVal, firstVal, sumR, sumCaps) {
@@ -1334,25 +1342,32 @@
                 return;
               }
               const rem = S - idx, lowBound = idx === 0 ? Pmin : Math.max(Pmin, firstVal - state.maxDiff);
+              if (results.length >= TOP_K) {
+                const minPossibleR = sumR + rem * inv[maxVal];
+                const maxPossibleR = sumR + rem * inv[lowBound];
+                if (minPossibleR > Rtarget * 1.35 || maxPossibleR < Rtarget * 0.72) return;
+              }
               for (let p = maxVal; p >= lowBound; p--) {
                 tuple[idx] = p;
                 dfs(idx + 1, p, idx === 0 ? p : firstVal, sumR + inv[p], sumCaps + p);
               }
             }
-            dfs(0, Pmax, Pmax, 0, 0);
+            dfs(0, uPmax, uPmax, 0, 0);
           }
         });
 
-        // 2) Uniform-stage mixed-part search (all S stages identical: a*100 + b*47 + c*22, a+b+c <= Pmax)
+        // 2) Uniform-stage mixed-part search (100/47 count against Pmax, 22nF scales up to Pmax22)
         if (state.allowMixed && enabledCaps.length >= 2) {
           const maxA = state.use100 ? Pmax : 0;
           const maxB = state.use47 ? Pmax : 0;
-          const maxC = state.use22 ? Pmax : 0;
+          const maxC = state.use22 ? Pmax22 : 0;
           const th100 = partThermalSpec(100, fHz), th47 = partThermalSpec(47, fHz), th22 = partThermalSpec(22, fHz);
 
           for (let a = 0; a <= maxA; a++) {
             for (let b = 0; b <= Math.min(maxB, Pmax - a); b++) {
-              for (let c = 0; c <= Math.min(maxC, Pmax - a - b); c++) {
+              const remStdSlots = Pmax - a - b;
+              const cLimit = Math.min(maxC, Pmax22 - a - b, Math.floor(remStdSlots * (Pmax22 / Pmax) + 1e-9));
+              for (let c = 0; c <= cLimit; c++) {
                 const cnt = a + b + c;
                 if (cnt === 0) continue;
                 const kinds = (a > 0 ? 1 : 0) + (b > 0 ? 1 : 0) + (c > 0 ? 1 : 0);
@@ -1589,10 +1604,10 @@
 
       function renderDesigner(sys) {
         const id = state.activeBank, meta = BANK_META[id];
-        const { S, P } = bankLimit(id);
+        const { S, P, P22, cols } = bankLimit(id);
         const m = computeBankMetrics(id, sys);
 
-        $('designerHeading').textContent = `3. キャパシタ直並列アレイ設計 — ${meta.label} (${meta.role} / 上限 ${S}直×${P}並)`;
+        $('designerHeading').textContent = `3. キャパシタ直並列アレイ設計 — ${meta.label} (${meta.role} / 上限 ${S}直×${P}並・22nFは${P22}並)`;
         $('kpiBankTag').textContent = meta.label;
         document.querySelectorAll('#bankTabs .tab-btn').forEach((b) => {
           const bid = b.dataset.bank, lim = bankLimit(bid);
@@ -1632,11 +1647,16 @@
         ib.className = 'badge ' + (m.iStatus === 'ok' ? 'badge-ok' : m.iStatus === 'warn' ? 'badge-warn' : 'badge-danger');
 
         const grid = state.grids[id];
+        const extCols = Math.max(0, cols - P);
         let html = '<thead><tr>';
         html += `<th class="th-sub" colspan="2"></th><th class="th-parallel-banner" colspan="${P}">並 列 (最大 ${P})</th>`;
+        if (extCols > 0) html += `<th class="th-parallel-banner" colspan="${extCols}" style="background:#ede9fe; color:#4c1d95;">22nF 拡張 (${P + 1}〜${cols})</th>`;
         html += `<th class="th-metric" rowspan="2">段並列<br>(nF)</th><th class="th-metric" rowspan="2">累計直列<br>(nF)</th><th class="th-metric" rowspan="2">段電圧<br>(Vrms / Vpk)</th><th class="th-metric" rowspan="2">最大I / ΔT<br>(Arms / °C)</th>`;
         html += '</tr><tr><th class="th-sub"></th><th class="th-sub">段</th>';
-        for (let c = 1; c <= P; c++) html += `<th class="th-sub">${c}</th>`;
+        for (let c = 1; c <= cols; c++) {
+          const extStyle = c > P ? ' style="background:#f5f3ff; color:#6d28d9;"' : '';
+          html += `<th class="th-sub"${extStyle}>${c}</th>`;
+        }
         html += '</tr></thead><tbody>';
 
         let lastActive = -1;
@@ -1647,10 +1667,11 @@
           html += '<tr>';
           if (r === 0) html += `<th class="th-series-banner" rowspan="${S}">直 列</th>`;
           html += `<td class="row-idx-cell"><div class="row-idx-inner"><button type="button" class="row-step-btn" data-row-act="dec" data-row="${r}" title="末尾を1個削除">−</button><span>${r + 1}</span><button type="button" class="row-step-btn" data-row-act="inc" data-row="${r}" title="選択中ブラシを1個追加">+</button></div></td>`;
-          for (let c = 0; c < P; c++) {
+          for (let c = 0; c < cols; c++) {
             const val = grid[r][c] || 0;
             const cls = val ? ` ${PARTS[val]?.cls || 'v100'}` : '';
-            html += `<td class="cap-cell${cls}" data-r="${r}" data-c="${c}">${val || ''}</td>`;
+            const extBg = (!val && c >= P) ? ' style="background:#faf5ff;"' : '';
+            html += `<td class="cap-cell${cls}"${extBg} data-r="${r}" data-c="${c}">${val || ''}</td>`;
           }
           if (rs.count > 0) {
             const vc = rs.stageVpeak > RATED_VDC ? 'status-danger' : (rs.stageVpeak > state.vPeakLimit ? 'status-warn' : 'status-ok');
@@ -1894,7 +1915,7 @@
         $('fieldRac').style.display = state.loadMode === 'rac' ? '' : 'none';
 
         $('maxSC').value = state.maxSC; $('maxPC').value = state.maxPC;
-        $('maxST').value = state.maxST; $('maxPT').value = state.maxPT;
+        $('maxST').value = state.maxST; $('maxPT').value = state.maxPT; $('maxP22').value = state.maxP22;
         $('vPeakLimit').value = state.vPeakLimit;
         $('ambTempC').value = state.ambTempC; $('dtLimitC').value = state.dtLimitC; $('tanDelta').value = state.tanDelta;
         $('rth100').value = state.rth100; $('rth47').value = state.rth47; $('rth22').value = state.rth22;
@@ -1935,6 +1956,7 @@
         const nPC = Math.min(16, Math.max(1, parseInt($('maxPC').value, 10) || 10));
         const nST = Math.min(16, Math.max(1, parseInt($('maxST').value, 10) || 6));
         const nPT = Math.min(16, Math.max(1, parseInt($('maxPT').value, 10) || 8));
+        const nP22 = Math.min(24, Math.max(1, parseInt($('maxP22').value, 10) || 16));
 
         state.vPeakLimit = Math.max(10, parseFloat($('vPeakLimit').value) || 504);
         state.ambTempC = Math.min(115, Math.max(-40, parseFloat($('ambTempC').value) || 25));
@@ -1947,9 +1969,13 @@
         state.sortMode = $('sortMode').value;
         state.enforceLimits = $('enforceLimits').checked;
 
-        if (nSC !== state.maxSC || nPC !== state.maxPC || nST !== state.maxST || nPT !== state.maxPT) {
-          state.maxSC = nSC; state.maxPC = nPC; state.maxST = nST; state.maxPT = nPT;
+        if (nSC !== state.maxSC || nPC !== state.maxPC || nST !== state.maxST || nPT !== state.maxPT || nP22 !== state.maxP22) {
+          state.maxSC = nSC; state.maxPC = nPC; state.maxST = nST; state.maxPT = nPT; state.maxP22 = nP22;
           resizeAllGrids();
+        } else {
+          // Ensure grid column width matches use22 toggle
+          const { cols } = bankLimit('Cpc');
+          if ((state.grids.Cpc[0] || []).length !== cols) resizeAllGrids();
         }
       }
 
@@ -2159,7 +2185,7 @@
           'f0Khz', 'kCoupling', 'epDc', 'esDc', 'lptUh', 'lstUh', 'pmaxKw', 'lfRatioMode', 'lpcUh', 'lscUh',
           'use100', 'use47', 'use22', 'allowMixed', 'applyZvsCst', 'useActualCaps',
           'zvsIoffMin', 'esMinDc', 'mosCoss', 'mosTd', 'rcOhm', 'rtOhm', 'loadMode', 'racOhm',
-          'maxSC', 'maxPC', 'maxST', 'maxPT', 'vPeakLimit', 'ambTempC', 'dtLimitC', 'tanDelta', 'rth100', 'rth47', 'rth22', 'maxDiff', 'sortMode', 'enforceLimits'
+          'maxSC', 'maxPC', 'maxST', 'maxPT', 'maxP22', 'vPeakLimit', 'ambTempC', 'dtLimitC', 'tanDelta', 'rth100', 'rth47', 'rth22', 'maxDiff', 'sortMode', 'enforceLimits'
         ];
         ids.forEach((id) => {
           $(id).addEventListener('input', () => { readInputs(); renderAll(); saveToStorage(); scheduleAutoHistory(); });
@@ -2269,13 +2295,12 @@
         });
 
         $('btnClearBank').addEventListener('click', () => {
-          const { S, P } = bankLimit(state.activeBank);
-          state.grids[state.activeBank] = createEmptyGrid(S, P);
+          const { S, cols } = bankLimit(state.activeBank);
+          state.grids[state.activeBank] = createEmptyGrid(S, cols);
           renderAll(); saveToStorage();
         });
 
         $('btnSortRows').addEventListener('click', () => {
-          const { S, P } = bankLimit(state.activeBank);
           const rows = state.grids[state.activeBank]
             .map((r) => r.filter((v) => v > 0).sort((a, b) => b - a))
             .filter((r) => r.length > 0)
@@ -2286,17 +2311,20 @@
 
         const table = $('matrixTable');
         table.addEventListener('mousedown', (e) => {
-          const { P } = bankLimit(state.activeBank);
+          const { P, cols } = bankLimit(state.activeBank);
           const grid = state.grids[state.activeBank];
           const btn = e.target.closest('[data-row-act]');
           if (btn) {
             const r = parseInt(btn.dataset.row, 10);
             if (btn.dataset.rowAct === 'inc') {
               const addVal = state.brushVal || 100;
-              const emptyIdx = grid[r].findIndex((v) => !v);
+              const limitCol = addVal === 22 ? cols : P;
+              let emptyIdx = -1;
+              for (let c = 0; c < limitCol; c++) { if (!grid[r][c]) { emptyIdx = c; break; } }
               if (emptyIdx >= 0) grid[r][emptyIdx] = addVal;
+              else showToast(`${addVal}nF は最大 ${limitCol} 並列までです`);
             } else {
-              for (let c = P - 1; c >= 0; c--) { if (grid[r][c] > 0) { grid[r][c] = 0; break; } }
+              for (let c = cols - 1; c >= 0; c--) { if (grid[r][c] > 0) { grid[r][c] = 0; break; } }
             }
             renderAll(); saveToStorage(); return;
           }
@@ -2304,8 +2332,13 @@
           if (!cell) return;
           e.preventDefault();
           const r = parseInt(cell.dataset.r, 10), c = parseInt(cell.dataset.c, 10);
+          const nextVal = (grid[r][c] === state.brushVal) ? 0 : state.brushVal;
+          if (c >= P && nextVal !== 0 && nextVal !== 22) {
+            showToast(`列 ${c + 1} は 22nF 専用の拡張並列枠です`);
+            return;
+          }
           isDragging = true;
-          dragPaintVal = (grid[r][c] === state.brushVal) ? 0 : state.brushVal;
+          dragPaintVal = nextVal;
           grid[r][c] = dragPaintVal;
           renderAll(); saveToStorage();
         });
@@ -2314,7 +2347,9 @@
           if (!isDragging) return;
           const cell = e.target.closest('.cap-cell');
           if (!cell) return;
+          const { P } = bankLimit(state.activeBank);
           const grid = state.grids[state.activeBank], r = parseInt(cell.dataset.r, 10), c = parseInt(cell.dataset.c, 10);
+          if (c >= P && dragPaintVal !== 0 && dragPaintVal !== 22) return;
           if (grid[r][c] !== dragPaintVal) { grid[r][c] = dragPaintVal; renderAll(); }
         });
         window.addEventListener('mouseup', () => { if (isDragging) { isDragging = false; saveToStorage(); } });
